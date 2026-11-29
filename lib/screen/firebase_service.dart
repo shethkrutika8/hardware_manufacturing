@@ -53,14 +53,36 @@ class FirebaseService {
     return cred;
   }
 
-  /// Sign in user with email and password
+  /// Sign in user with email and password, also updates lastLoginAt in Firestore
   Future<UserCredential> signInWithEmail({
     required String email,
     required String password,
   }) async {
-    return await _auth.signInWithEmailAndPassword(
+    final cred = await _auth.signInWithEmailAndPassword(
       email: email.trim(),
       password: password,
+    );
+
+    // Update lastLoginAt timestamp in Firestore (best-effort, don't throw on error)
+    if (cred.user != null) {
+      try {
+        await _firestore
+            .collection('users')
+            .doc(cred.user!.uid)
+            .set({'lastLoginAt': FieldValue.serverTimestamp()}, SetOptions(merge: true));
+      } catch (_) {
+        // Ignore Firestore errors — user is still logged in via Auth
+      }
+    }
+
+    return cred;
+  }
+
+  /// Update the lastLoginAt field for a given uid (call after sign-in if needed)
+  Future<void> updateLastLoginAt(String uid) async {
+    await _firestore.collection('users').doc(uid).set(
+      {'lastLoginAt': FieldValue.serverTimestamp()},
+      SetOptions(merge: true),
     );
   }
 
