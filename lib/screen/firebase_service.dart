@@ -406,40 +406,42 @@ class FirebaseService {
   }
 
   // =========================================================================
-  // 7. SEEDING INITIAL PRODUCTS & CATEGORIES
+  // 7. SEEDING INITIAL PRODUCTS, CATEGORIES, ORDERS & USERS
   // =========================================================================
 
-  /// Seed initial categories and products into Firestore if collections are empty
-  Future<void> seedInitialDataIfEmpty() async {
+  /// Seed comprehensive data into Firestore (Categories, Products, Sample Orders, Users, Notifications)
+  Future<void> seedInitialDataIfEmpty({bool forceSeed = false}) async {
     try {
       // 1. Seed categories
       final catSnap = await _firestore.collection('categories').limit(1).get();
-      if (catSnap.docs.isEmpty) {
+      if (forceSeed || catSnap.docs.isEmpty) {
         final initialCategories = [
-          'Power Tools',
-          'Hand Tools',
-          'Fasteners',
-          'Plumbing',
-          'Electrical',
-          'Safety',
-          'Building Materials',
-          'Equipment',
-          'Tool Kits',
+          {'name': 'Fasteners', 'desc': 'Nuts, bolts, screws, washers, and industrial anchors'},
+          {'name': 'Power Tools', 'desc': 'Drills, saws, grinders, and heavy duty cutters'},
+          {'name': 'Hand Tools', 'desc': 'Hammers, pliers, screwdrivers, and spanners'},
+          {'name': 'Equipment', 'desc': 'Ladders, workbenches, vices, and hoisting tools'},
+          {'name': 'Tool Kits', 'desc': 'Complete technician and mechanic multi-tool sets'},
+          {'name': 'Plumbing', 'desc': 'Pipes, valves, fittings, and sealing accessories'},
+          {'name': 'Electrical', 'desc': 'Cables, switches, testing meters, and conduits'},
+          {'name': 'Safety', 'desc': 'Helmets, safety goggles, gloves, and harnesses'},
+          {'name': 'Building Materials', 'desc': 'Cement anchors, structural brackets, and mesh'},
         ];
         for (final cat in initialCategories) {
-          await _firestore.collection('categories').add({
-            'categoryName': cat,
-            'description': 'High performance industrial $cat',
+          final catId = cat['name']!.toLowerCase().replaceAll(' ', '-');
+          await _firestore.collection('categories').doc(catId).set({
+            'categoryId': catId,
+            'categoryName': cat['name'],
+            'description': cat['desc'],
             'imageUrl': '',
             'isActive': true,
             'createdAt': FieldValue.serverTimestamp(),
-          });
+          }, SetOptions(merge: true));
         }
       }
 
       // 2. Seed products
       final prodSnap = await _firestore.collection('products').limit(1).get();
-      if (prodSnap.docs.isEmpty) {
+      if (forceSeed || prodSnap.docs.isEmpty) {
         for (final p in kSampleProducts) {
           await _firestore.collection('products').doc(p.id).set({
             'productId': p.id,
@@ -450,8 +452,8 @@ class FirebaseService {
             'numericPrice': p.numericPrice,
             'price': p.price,
             'stock': p.stock,
-            'stockCount': 100,
-            'brand': 'BuildTech',
+            'stockCount': int.tryParse(p.stock.replaceAll(RegExp(r'[^0-9]'), '')) ?? 100,
+            'brand': 'BuildTech Pro',
             'description': p.description,
             'imageUrl': p.image,
             'image': p.image,
@@ -459,10 +461,247 @@ class FirebaseService {
             'specifications': p.specifications,
             'material': p.material,
             'size': p.size,
+            'threadType': p.threadType,
+            'headType': p.headType,
+            'finish': p.finish,
+            'grade': p.grade,
+            'application': p.application,
             'isAvailable': true,
             'isActive': true,
             'createdAt': FieldValue.serverTimestamp(),
             'updatedAt': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
+        }
+      }
+
+      // 3. Seed sample orders so Admin and Delivery panels have visible records
+      final orderSnap = await _firestore.collection('orders').limit(1).get();
+      if (forceSeed || orderSnap.docs.isEmpty) {
+        final sampleOrders = [
+          {
+            'orderId': 'BTD1234567890',
+            'customerName': 'Krutika Sheth',
+            'phone': '+91 98765 43210',
+            'deliveryAddress': 'Ambika Township, Jivraj Park, Rajkot, Gujarat 360004',
+            'paymentMethod': 'UPI / Google Pay',
+            'paymentStatus': 'Completed',
+            'orderStatus': 'Processing',
+            'status': 'Processing',
+            'subtotal': 310.0,
+            'tax': 55.80,
+            'shipping': 0.0,
+            'total': 365.80,
+            'totalAmount': 365.80,
+            'assignedStaff': 'Delivery Staff 1',
+            'items': [
+              {
+                'productId': 'hex-nut',
+                'productName': 'Hex Nut M12',
+                'name': 'Hex Nut M12',
+                'price': 15.50,
+                'quantity': 10,
+                'image': 'assets/images/HEX_NUT.PNG',
+              },
+              {
+                'productId': 'hex-bolt',
+                'productName': 'Hex Bolt M10',
+                'name': 'Hex Bolt M10',
+                'price': 45.00,
+                'quantity': 2,
+                'image': 'assets/images/Capture.PNG',
+              },
+              {
+                'productId': 'pliers',
+                'productName': 'Combination Pliers',
+                'name': 'Combination Pliers',
+                'price': 210.00,
+                'quantity': 1,
+                'image': 'assets/images/pakkad.png',
+              },
+            ],
+          },
+          {
+            'orderId': 'BTD6278364752',
+            'customerName': 'Dhruvisha Patel',
+            'phone': '+91 98765 43211',
+            'deliveryAddress': '14, Crystal Mall Road, Kalawad Road, Rajkot 360005',
+            'paymentMethod': 'Credit/Debit Card',
+            'paymentStatus': 'Completed',
+            'orderStatus': 'In Progress',
+            'status': 'In Progress',
+            'subtotal': 1450.0,
+            'tax': 261.0,
+            'shipping': 0.0,
+            'total': 1711.0,
+            'totalAmount': 1711.0,
+            'assignedStaff': 'Ramesh Kumar (Delivery)',
+            'items': [
+              {
+                'productId': 'tool-kit',
+                'productName': 'Professional Tool Kit',
+                'name': 'Professional Tool Kit',
+                'price': 1450.00,
+                'quantity': 1,
+                'image': 'assets/images/toolkit.png',
+              },
+            ],
+          },
+          {
+            'orderId': 'BTD6278365778',
+            'customerName': 'Upal Hirapara',
+            'phone': '+91 98765 43212',
+            'deliveryAddress': 'Plot 42, GIDC Phase II, Aji Industrial Area, Rajkot 360003',
+            'paymentMethod': 'Net Banking',
+            'paymentStatus': 'Completed',
+            'orderStatus': 'Shipped',
+            'status': 'Shipped',
+            'subtotal': 320.0,
+            'tax': 57.60,
+            'shipping': 40.0,
+            'total': 417.60,
+            'totalAmount': 417.60,
+            'assignedStaff': 'Suresh Patel',
+            'items': [
+              {
+                'productId': 'claw-hammer',
+                'productName': 'Claw Hammer 16oz',
+                'name': 'Claw Hammer 16oz',
+                'price': 320.00,
+                'quantity': 1,
+                'image': 'assets/images/Hathodi.PNG',
+              },
+            ],
+          },
+          {
+            'orderId': 'BTD6768364752',
+            'customerName': 'Piyu Solanki',
+            'phone': '+91 98765 43213',
+            'deliveryAddress': '8, Ring Road, Near Indira Circle, Rajkot 360005',
+            'paymentMethod': 'Cash on Delivery',
+            'paymentStatus': 'Completed',
+            'orderStatus': 'Delivered',
+            'status': 'Delivered',
+            'subtotal': 2850.0,
+            'tax': 513.0,
+            'shipping': 0.0,
+            'total': 3363.0,
+            'totalAmount': 3363.0,
+            'assignedStaff': 'Ramesh Kumar',
+            'items': [
+              {
+                'productId': 'step-ladder',
+                'productName': 'Aluminum Step Ladder',
+                'name': 'Aluminum Step Ladder',
+                'price': 2850.00,
+                'quantity': 1,
+                'image': 'assets/images/lader.png',
+              },
+            ],
+          },
+        ];
+
+        for (final ord in sampleOrders) {
+          await _firestore.collection('orders').doc(ord['orderId'] as String).set({
+            ...ord,
+            'createdAt': FieldValue.serverTimestamp(),
+            'updatedAt': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
+        }
+      }
+
+      // 4. Seed sample users for Admin Customer Management
+      final userSnap = await _firestore.collection('users').limit(1).get();
+      if (forceSeed || userSnap.docs.isEmpty) {
+        final sampleUsers = [
+          {
+            'uid': 'user_krutika_sheth',
+            'name': 'Krutika Sheth',
+            'email': 'krutika@buildtech.com',
+            'mobile': '+91 98765 43210',
+            'phone': '+91 98765 43210',
+            'role': 'Customer',
+            'address': 'Ambika Township, Jivraj Park, Rajkot, Gujarat',
+            'isActive': true,
+          },
+          {
+            'uid': 'user_dhruvisha_patel',
+            'name': 'Dhruvisha Patel',
+            'email': 'dhruvisha@gmail.com',
+            'mobile': '+91 98765 43211',
+            'phone': '+91 98765 43211',
+            'role': 'Customer',
+            'address': 'Kalawad Road, Rajkot',
+            'isActive': true,
+          },
+          {
+            'uid': 'user_upal_hirapara',
+            'name': 'Upal Hirapara',
+            'email': 'upal@gmail.com',
+            'mobile': '+91 98765 43212',
+            'phone': '+91 98765 43212',
+            'role': 'Customer',
+            'address': 'GIDC Phase II, Rajkot',
+            'isActive': true,
+          },
+          {
+            'uid': 'user_admin_buildtech',
+            'name': 'BuildTech Admin',
+            'email': 'admin@buildtech.com',
+            'mobile': '+91 98765 00000',
+            'phone': '+91 98765 00000',
+            'role': 'Admin',
+            'address': 'Headquarters, Rajkot',
+            'isActive': true,
+          },
+          {
+            'uid': 'user_delivery_buildtech',
+            'name': 'Ramesh Kumar (Delivery)',
+            'email': 'delivery@buildtech.com',
+            'mobile': '+91 98765 11111',
+            'phone': '+91 98765 11111',
+            'role': 'Delivery',
+            'address': 'Dispatch Centre, Rajkot',
+            'isActive': true,
+          },
+        ];
+
+        for (final u in sampleUsers) {
+          await _firestore.collection('users').doc(u['uid'] as String).set({
+            ...u,
+            'createdAt': FieldValue.serverTimestamp(),
+            'updatedAt': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
+        }
+      }
+
+      // 5. Seed sample notifications
+      final notifSnap = await _firestore.collection('notifications').limit(1).get();
+      if (forceSeed || notifSnap.docs.isEmpty) {
+        final sampleNotifs = [
+          {
+            'title': 'Welcome to BuildTech Hardware!',
+            'message': 'Your account is active. Browse industrial grade tools, nuts, bolts, and hardware fasteners.',
+            'userId': 'all',
+            'isRead': false,
+          },
+          {
+            'title': 'Order BTD1234567890 Confirmed',
+            'message': 'Order BTD1234567890 has been received and assigned for processing.',
+            'userId': 'all',
+            'isRead': false,
+          },
+          {
+            'title': 'New Hardware Stock Added',
+            'message': 'New HSS Drill Bits and Anchor Bolts are now back in stock with volume discounts.',
+            'userId': 'all',
+            'isRead': true,
+          },
+        ];
+
+        for (final n in sampleNotifs) {
+          await _firestore.collection('notifications').add({
+            ...n,
+            'createdAt': FieldValue.serverTimestamp(),
           });
         }
       }
