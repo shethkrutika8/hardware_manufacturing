@@ -18,6 +18,41 @@ class _LoginPageState extends State<LoginPage> {
   String _selectedRole = 'Customer'; // 'Customer', 'Admin', 'Delivery'
   bool _isLoading = false;
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _resumeSession());
+  }
+
+  Future<void> _resumeSession() async {
+    if (!FirebaseService.isInitialized) return;
+    final user = FirebaseService.instance.currentUser;
+    if (user == null || !mounted) return;
+    try {
+      final profile = await FirebaseService.instance.getUserProfile(user.uid);
+      if (!mounted) return;
+      final role = (profile?['role'] ?? 'Customer').toString();
+      Navigator.pushNamedAndRemoveUntil(
+        context,
+        _routeForRole(role),
+        (route) => false,
+      );
+    } catch (error) {
+      if (mounted) showFirebaseOperationError(context, error);
+    }
+  }
+
+  String _routeForRole(String role) {
+    switch (role) {
+      case 'Admin':
+        return '/admin/dashboard';
+      case 'Delivery':
+        return '/delivery/dashboard';
+      default:
+        return '/home';
+    }
+  }
+
   Future<void> _login() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -26,50 +61,51 @@ class _LoginPageState extends State<LoginPage> {
 
     setState(() => _isLoading = true);
     try {
-      await FirebaseService.instance.signInWithEmail(
+      final credential = await FirebaseService.instance.signInWithEmail(
         email: email,
         password: password,
       );
+      final profile = await FirebaseService.instance.getUserProfile(
+        credential.user!.uid,
+      );
+      final accountRole = (profile?['role'] ?? 'Customer').toString();
+      if (accountRole != _selectedRole) {
+        await FirebaseService.instance.signOut();
+        throw StateError(
+          'This account does not have the $_selectedRole role. Select the correct sign-in option.',
+        );
+      }
 
       if (!mounted) return;
 
-      // Role-based routing:
-      if (_selectedRole == 'Admin' || email.contains('admin')) {
-        Navigator.pushNamedAndRemoveUntil(
-          context,
-          '/admin/dashboard',
-          (route) => false,
-        );
-      } else if (_selectedRole == 'Delivery' || email.contains('delivery')) {
-        Navigator.pushNamedAndRemoveUntil(
-          context,
-          '/delivery/dashboard',
-          (route) => false,
-        );
-      } else {
-        Navigator.pushNamedAndRemoveUntil(
-          context,
-          '/home',
-          (route) => false,
-        );
-      }
+      Navigator.pushNamedAndRemoveUntil(
+        context,
+        _routeForRole(accountRole),
+        (route) => false,
+      );
     } on FirebaseAuthException catch (e) {
+      String message = e.message ?? 'Login failed. Check your credentials.';
+      if (e.code == 'user-not-found') {
+        message = '⚠️ No account found with this email. Please sign up first.';
+      } else if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
+        message = '⚠️ Incorrect email or password. Please try again.';
+      } else if (e.code == 'configuration-not-found' ||
+          e.code == 'operation-not-allowed') {
+        message =
+            '⚠️ Email/Password is not enabled in Firebase Console! Please go to Firebase Console > Authentication > Sign-in method and enable Email/Password.';
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(e.message ?? 'Login failed. Check your credentials.'),
-            backgroundColor: Colors.red,
+            content: Text(message),
+            backgroundColor: Colors.red.shade700,
+            duration: const Duration(seconds: 5),
           ),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
+        showFirebaseOperationError(context, e);
       }
     } finally {
       if (mounted) {
@@ -115,8 +151,8 @@ class _LoginPageState extends State<LoginPage> {
             _selectedRole == 'Admin'
                 ? 'Admin Portal'
                 : _selectedRole == 'Delivery'
-                    ? 'Delivery Portal'
-                    : 'Welcome Back',
+                ? 'Delivery Portal'
+                : 'Welcome Back',
             style: const TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.w600,
@@ -128,13 +164,9 @@ class _LoginPageState extends State<LoginPage> {
             _selectedRole == 'Admin'
                 ? 'Sign in to access BuildTech Admin Dashboard'
                 : _selectedRole == 'Delivery'
-                    ? 'Sign in to access Delivery Staff Panel'
-                    : 'High Quality hardware solution built to last.',
-            style: const TextStyle(
-              fontSize: 12,
-              color: kTagBlue,
-              height: 1.3,
-            ),
+                ? 'Sign in to access Delivery Staff Panel'
+                : 'High Quality hardware solution built to last.',
+            style: const TextStyle(fontSize: 12, color: kTagBlue, height: 1.3),
           ),
         ],
       ),
@@ -202,26 +234,27 @@ class _LoginPageState extends State<LoginPage> {
               TextFormField(
                 controller: _passwordController,
                 obscureText: _obscurePassword,
-                decoration: authFieldDecoration(
-                  'Password',
-                  prefix: const Icon(
-                    Icons.lock_outline,
-                    color: Color(0xffb7b3b7),
-                    size: 22,
-                  ),
-                ).copyWith(
-                  suffixIcon: IconButton(
-                    onPressed: () => setState(
-                      () => _obscurePassword = !_obscurePassword,
+                decoration:
+                    authFieldDecoration(
+                      'Password',
+                      prefix: const Icon(
+                        Icons.lock_outline,
+                        color: Color(0xffb7b3b7),
+                        size: 22,
+                      ),
+                    ).copyWith(
+                      suffixIcon: IconButton(
+                        onPressed: () => setState(
+                          () => _obscurePassword = !_obscurePassword,
+                        ),
+                        icon: Icon(
+                          _obscurePassword
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
+                          color: const Color(0xff7d8791),
+                        ),
+                      ),
                     ),
-                    icon: Icon(
-                      _obscurePassword
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined,
-                      color: const Color(0xff7d8791),
-                    ),
-                  ),
-                ),
                 validator: (value) {
                   if (value == null || value.isEmpty) {
                     return 'Please enter password';
@@ -258,8 +291,8 @@ class _LoginPageState extends State<LoginPage> {
                       label: _selectedRole == 'Admin'
                           ? 'Sign In as Admin'
                           : _selectedRole == 'Delivery'
-                              ? 'Sign In as Delivery Staff'
-                              : 'Sign In',
+                          ? 'Sign In as Delivery Staff'
+                          : 'Sign In',
                       onPressed: _login,
                     ),
 
@@ -293,7 +326,10 @@ class _LoginPageState extends State<LoginPage> {
               Center(
                 child: TextButton.icon(
                   onPressed: () => Navigator.pushNamed(context, '/role-picker'),
-                  icon: const Icon(Icons.dashboard_customize_outlined, size: 16),
+                  icon: const Icon(
+                    Icons.dashboard_customize_outlined,
+                    size: 16,
+                  ),
                   label: const Text(
                     'Switch Panel / Role Picker',
                     style: TextStyle(fontSize: 12, color: kIndigo),

@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'package:hardware_manufacturing/screen/cart_store.dart';
-import 'package:hardware_manufacturing/screen/notification_store.dart';
 import 'package:hardware_manufacturing/screen/product_model.dart';
 
 class PlacedOrderItem {
@@ -46,16 +45,15 @@ class OrderStore {
   static final ValueNotifier<int> changeNotifier = ValueNotifier<int>(0);
 
   static PlacedOrder placeFromCart({
+    required String orderId,
     required String customerName,
     required String phone,
     required String address,
     required String paymentLabel,
   }) {
     final stamp = DateTime.now();
-    final id =
-        'BTD${stamp.millisecondsSinceEpoch.toString().substring(stamp.millisecondsSinceEpoch.toString().length - 10)}';
     final order = PlacedOrder(
-      id: id,
+      id: orderId,
       placedAt: stamp,
       items: CartStore.items
           .map(
@@ -73,14 +71,6 @@ class OrderStore {
       paymentLabel: paymentLabel,
     );
     lastOrder = order;
-    NotificationStore.add(
-      'Order confirmed',
-      'Your order $id has been placed and is being processed. Payment status: pending confirmation.',
-    );
-    NotificationStore.add(
-      'Payment update',
-      'Payment for $id is ready for verification. Demo checkout completed successfully.',
-    );
     changeNotifier.value++;
     return order;
   }

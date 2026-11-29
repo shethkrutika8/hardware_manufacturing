@@ -2,109 +2,193 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    // ─── Helper Functions ────────────────────────────────────────────────────
-
-    function isAuthenticated() {
+    function signedIn() {
       return request.auth != null;
     }
 
-    function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
-    }
-
-    function getUserRole() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    function userDocument(uid) {
+      return /databases/$(database)/documents/users/$(uid);
     }
 
     function isAdmin() {
-      return isAuthenticated() && (
-        getUserRole() == 'Admin' ||
-        request.auth.token.email.matches('.*admin.*')
-      );
+      return signedIn()
+        && exists(userDocument(request.auth.uid))
+        && get(userDocument(request.auth.uid)).data.role == 'Admin';
     }
 
     function isDelivery() {
-      return isAuthenticated() && (
-        getUserRole() == 'Delivery' ||
-        request.auth.token.email.matches('.*delivery.*')
-      );
+      return signedIn()
+        && exists(userDocument(request.auth.uid))
+        && get(userDocument(request.auth.uid)).data.role == 'Delivery';
     }
 
-    // ─── 1. Users Collection ─────────────────────────────────────────────────
+    function owns(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function validOrderStockChange(productId) {
+      let orderId = request.resource.data.lastStockOrderId;
+      let orderPath = /databases/$(database)/documents/orders/$(orderId);
+      let priorStock = resource.data.stockQuantity is int
+        ? resource.data.stockQuantity
+        : resource.data.stockCount;
+      return signedIn()
+        && orderId is string
+        && !exists(orderPath)
+        && existsAfter(orderPath)
+        && getAfter(orderPath).data.userId == request.auth.uid
+        && getAfter(orderPath).data.stockUpdates[productId]
+          == priorStock - request.resource.data.stockQuantity
+        && request.resource.data.stockQuantity is int
+        && request.resource.data.stockQuantity >= 0
+        && request.resource.data.stockQuantity < priorStock
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['stockQuantity', 'lastStockOrderId', 'updatedAt']);
+    }
+
     match /users/{userId} {
-      // Any authenticated user can read profiles (for admin user management)
-      allow read: if isAuthenticated();
+      allow create: if owns(userId)
+        && request.resource.data.uid == userId
+        && request.resource.data.role == 'Customer'
+        && request.resource.data.keys().hasAll([
+          'uid', 'fullName', 'email', 'phoneNumber', 'address',
+          'role', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.email == request.auth.token.email;
 
-      // Create: only during registration (own UID must match doc ID)
-      allow create: if isOwner(userId);
+      allow read: if owns(userId) || isAdmin();
 
-      // Update: user can update own profile, but cannot change their own role
-      //         Admins can update any user (including role)
-      allow update: if (isOwner(userId) && !('role' in request.resource.data.diff(resource.data).affectedKeys()))
-                    || isAdmin();
+      allow update: if isAdmin()
+        || (owns(userId)
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.email == resource.data.email
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly([
+              'fullName', 'name', 'phoneNumber', 'phone', 'mobile',
+              'address', 'profileImage', 'lastLoginAt', 'updatedAt'
+            ]));
 
-      // Delete: only admins
       allow delete: if isAdmin();
     }
 
-    // ─── 2. Products Collection ──────────────────────────────────────────────
     match /products/{productId} {
-      // Public catalogue — anyone (even unauthenticated) can browse products
       allow read: if true;
-
-      // Only authenticated users (admin/staff) can add or modify products
-      allow create, update, delete: if isAuthenticated();
+      allow create: if isAdmin()
+        && request.resource.data.productId == productId
+        && request.resource.data.productName is string
+        && request.resource.data.category is string
+        && request.resource.data.price is number
+        && request.resource.data.stockQuantity is int
+        && request.resource.data.stockQuantity >= 0;
+      allow update: if isAdmin() || validOrderStockChange(productId);
+      allow delete: if isAdmin();
     }
 
-    // ─── 3. Categories Collection ────────────────────────────────────────────
     match /categories/{categoryId} {
       allow read: if true;
-      allow write: if isAuthenticated();
+      allow create, update, delete: if isAdmin();
     }
 
-    // ─── 4. Orders Collection ────────────────────────────────────────────────
-    match /orders/{orderId} {
-      // Any authenticated user can read (customers see their own, admins see all — filtered in app)
-      allow read: if isAuthenticated();
-
-      // Customers can place new orders
-      allow create: if isAuthenticated();
-
-      // Status updates: admin or delivery staff only
-      allow update: if isAdmin() || isDelivery()
-                    || (isOwner(resource.data.userId) && resource.data.status == 'Pending');
-
-      // Only admins can delete orders
-      allow delete: if isAdmin();
-    }
-
-    // ─── 5. Carts Collection ─────────────────────────────────────────────────
     match /carts/{userId} {
-      // Only the owner of the cart can read/write it
-      allow read, write: if isOwner(userId);
+      allow read: if owns(userId);
+      allow create, update: if owns(userId)
+        && request.resource.data.userId == userId;
+      allow delete: if owns(userId);
+
+      match /items/{productId} {
+        function validCartItem() {
+          return request.resource.data.userId == userId
+            && request.resource.data.productId == productId
+            && request.resource.data.productName is string
+            && request.resource.data.productImage is string
+            && request.resource.data.price is number
+            && request.resource.data.quantity is int
+            && request.resource.data.quantity > 0
+            && request.resource.data.subtotal
+              == request.resource.data.price * request.resource.data.quantity
+            && request.resource.data.addedAt is timestamp
+            && request.resource.data.updatedAt is timestamp;
+        }
+
+        allow read: if owns(userId);
+        allow create, update: if owns(userId) && validCartItem();
+        allow delete: if owns(userId);
+      }
     }
 
-    // ─── 6. Wishlists Collection ─────────────────────────────────────────────
     match /wishlists/{userId} {
-      // Only the owner of the wishlist can read/write it
-      allow read, write: if isOwner(userId);
+      allow read: if owns(userId);
+      allow create, update: if owns(userId)
+        && request.resource.data.userId == userId;
+      allow delete: if owns(userId);
+
+      match /items/{productId} {
+        allow read: if owns(userId);
+        allow create: if owns(userId)
+          && request.resource.data.userId == userId
+          && request.resource.data.productId == productId
+          && request.resource.data.productName is string
+          && request.resource.data.productImage is string
+          && request.resource.data.price is number
+          && request.resource.data.addedAt is timestamp;
+        allow update: if owns(userId)
+          && request.resource.data.userId == userId
+          && request.resource.data.productId == productId;
+        allow delete: if owns(userId);
+      }
     }
 
-    // ─── 7. Notifications Collection ─────────────────────────────────────────
-    match /notifications/{notificationId} {
-      allow read: if isAuthenticated();
-      allow create, update: if isAuthenticated();
+    match /orders/{orderId} {
+      allow create: if signedIn()
+        && request.resource.data.orderId == orderId
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.paymentStatus == 'Pending'
+        && request.resource.data.orderStatus == 'Processing'
+        && request.resource.data.stockUpdates is map
+        && request.resource.data.items is list
+        && request.resource.data.items.size() > 0
+        && request.resource.data.totalAmount is number
+        && request.resource.data.deliveryAddress is string
+        && request.resource.data.paymentMethod is string
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+      allow read: if signedIn()
+        && (resource.data.userId == request.auth.uid
+          || isAdmin()
+          || (isDelivery()
+            && resource.data.assignedStaffUid == request.auth.uid));
+      allow update: if isAdmin()
+        || (isDelivery()
+          && resource.data.assignedStaffUid == request.auth.uid)
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly([
+            'orderStatus', 'status', 'updatedAt'
+          ]);
       allow delete: if isAdmin();
     }
 
-    // ─── 8. Orgs Collection (pre-existing — read only, do not modify) ────────
+    match /notifications/{notificationId} {
+      allow read: if signedIn()
+        && (resource.data.userId == request.auth.uid
+          || resource.data.userId == 'all'
+          || isAdmin());
+      allow create: if isAdmin()
+        || (signedIn() && request.resource.data.userId == request.auth.uid);
+      allow update: if isAdmin()
+        || (signedIn()
+          && resource.data.userId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['isRead', 'updatedAt']));
+      allow delete: if isAdmin();
+    }
+
     match /orgs/{orgId} {
-      allow read: if isAuthenticated();
+      allow read: if signedIn();
       allow write: if isAdmin();
 
       match /{subcollection=**} {
-        allow read: if isAuthenticated();
+        allow read: if signedIn();
         allow write: if isAdmin();
       }
     }

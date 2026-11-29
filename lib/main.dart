@@ -37,9 +37,12 @@ import 'package:hardware_manufacturing/screen/role_login_page.dart';
 import 'package:hardware_manufacturing/screen/role_selection_page.dart';
 import 'package:hardware_manufacturing/screen/setting.dart';
 import 'package:hardware_manufacturing/screen/wishlist_page.dart';
+import 'package:hardware_manufacturing/screen/auth_guard.dart';
 import 'package:firebase_core/firebase_core.dart' hide FirebaseService;
 import 'package:hardware_manufacturing/firebase_options.dart';
-import 'package:hardware_manufacturing/screen/firebase_service.dart';
+import 'package:hardware_manufacturing/screen/cart_store.dart';
+import 'package:hardware_manufacturing/screen/wishlist_store.dart';
+import 'package:hardware_manufacturing/screen/notification_store.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -47,12 +50,50 @@ void main() async {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
-    // Seed sample product and category data into Firestore if empty
-    await FirebaseService.instance.seedInitialDataIfEmpty();
+    CartStore.bindToAuthChanges();
+    WishlistStore.bindToAuthChanges();
+    NotificationStore.bindToAuthChanges();
   } catch (e) {
-    debugPrint('Firebase initialization error: $e');
+    runApp(FirebaseStartupErrorApp(error: e));
+    return;
   }
   runApp(const MyApp());
+}
+
+WidgetBuilder _customerRoute(Widget child) => (_) => AuthGuard(
+      requiredRole: 'Customer',
+      child: child,
+    );
+
+WidgetBuilder _adminRoute(Widget child) => (_) => AuthGuard(
+      requiredRole: 'Admin',
+      child: child,
+    );
+
+WidgetBuilder _deliveryRoute(Widget child) => (_) => AuthGuard(
+      requiredRole: 'Delivery',
+      child: child,
+    );
+
+class FirebaseStartupErrorApp extends StatelessWidget {
+  const FirebaseStartupErrorApp({super.key, required this.error});
+
+  final Object error;
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                'Firebase could not start. Check your connection and Firebase configuration, then restart the app.\n\n$error',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ),
+      );
 }
 
 class MyApp extends StatelessWidget {
@@ -89,59 +130,65 @@ class MyApp extends StatelessWidget {
       initialRoute: '/login',
       routes: {
         // ── Customer routes ──
-        '/home': (_) => const HomePage(),
+        '/home': _customerRoute(const HomePage()),
         '/login': (_) => const LoginPage(),
         '/register': (_) => const RegisterPage(),
         '/create-account': (_) => const CreateAccountPage(),
         '/forgot-password': (_) => const ForgotPasswordPage(),
-        '/about': (_) => const AboutUsPage(),
-        '/products': (_) => const ProductsPage(),
-        '/wishlist': (_) => const WishlistPage(),
-        '/notifications': (_) => const NotificationsPage(),
-        '/settings': (_) => const SettingsPage(),
-        '/cart': (_) => const CartPage(),
-        '/checkout': (_) => const CheckoutPage(),
-        '/orders': (_) => const OrderDetailsPage(),
-        '/order-placed': (_) => const OrderPlacedPage(),
+        '/about': _customerRoute(const AboutUsPage()),
+        '/products': _customerRoute(const ProductsPage()),
+        '/wishlist': _customerRoute(const WishlistPage()),
+        '/notifications': _customerRoute(const NotificationsPage()),
+        '/settings': _customerRoute(const SettingsPage()),
+        '/cart': _customerRoute(const CartPage()),
+        '/checkout': _customerRoute(const CheckoutPage()),
+        '/orders': _customerRoute(const OrderDetailsPage()),
+        '/order-placed': _customerRoute(const OrderPlacedPage()),
 
         // ── Role picker / entry points ──
         '/role-picker': (_) => const RoleSelectionPage(),
 
         // ── Admin routes ──
         '/admin/login': (_) => const AdminLoginPage(),
-        '/admin/dashboard': (_) => const AdminDashboard(),
-        '/admin/products': (_) => const ManageProductPage(),
-        '/admin/add-product': (_) => const AddProductPage(),
-        '/admin/inventory': (_) => const InventoryPage(),
-        '/admin/assign-orders': (_) => const AssignOrdersPage(),
-        '/admin/categories': (_) => const CategoriesPage(),
-        '/admin/customers': (_) => const CustomerPage(),
-        '/admin/notifications': (_) => const NotificationPage(),
-        '/admin/profile': (_) => const AdminProfilePageScreen(),
-        '/admin/delivery-staff': (_) => const DeliveryStaffPage(),
-        '/admin/reports': (_) => const AdminReportsPage(),
-        '/admin/settings': (_) => const AdminSettingsPage(),
-        '/admin/orders': (_) => const InventoryPage(),
-        '/admin/order-details': (_) => const OrderDetailsAdminPage(),
-        '/admin/product-details': (_) => const OrderDetailsAdminPage(),
-        '/admin/users': (_) => const CustomerPage(),
-        '/admin/user-details': (_) => const OrderDetailsAdminPage(),
+        '/admin/dashboard': _adminRoute(const AdminDashboard()),
+        '/admin/products': _adminRoute(const ManageProductPage()),
+        '/admin/add-product': _adminRoute(const AddProductPage()),
+        '/admin/inventory': _adminRoute(const InventoryPage()),
+        '/admin/assign-orders': _adminRoute(const AssignOrdersPage()),
+        '/admin/categories': _adminRoute(
+          const CategoriesPage(adminMode: true),
+        ),
+        '/admin/customers': _adminRoute(const CustomerPage()),
+        '/admin/notifications': _adminRoute(const NotificationPage()),
+        '/admin/profile': _adminRoute(const AdminProfilePageScreen()),
+        '/admin/delivery-staff': _adminRoute(const DeliveryStaffPage()),
+        '/admin/reports': _adminRoute(const AdminReportsPage()),
+        '/admin/settings': _adminRoute(const AdminSettingsPage()),
+        '/admin/orders': _adminRoute(const InventoryPage()),
+        '/admin/order-details': _adminRoute(const OrderDetailsAdminPage()),
+        '/admin/product-details': _adminRoute(const OrderDetailsAdminPage()),
+        '/admin/users': _adminRoute(const CustomerPage()),
+        '/admin/user-details': _adminRoute(const OrderDetailsAdminPage()),
 
         // ── Delivery routes ──
         '/delivery/login': (_) => const DeliveryLoginPage(),
-        '/delivery/dashboard': (_) => const DeliveryDashboardPage(),
-        '/delivery/assigned-orders': (_) => const AssignOrdersPage(),
-        '/delivery/updates': (_) => const DeliveryUpdatesPage(),
-        '/delivery/order-details': (_) => const DeliveryOrderDetailsScreen(),
-        '/delivery/picked-up': (_) => const DeliveryPickedUpPage(),
-        '/delivery/out-for-delivery': (_) => const DeliveryOutForDeliveryPage(),
-        '/delivery/delivered': (_) => const DeliveryDeliveredPage(),
-        '/delivery/notifications': (_) => const NotificationPage(),
-        '/delivery/settings': (_) => const DeliverySettingsPage(),
-        '/delivery/profile': (_) => const DeliveryStaffPage(),
+        '/delivery/dashboard': _deliveryRoute(const DeliveryDashboardPage()),
+        '/delivery/assigned-orders': _deliveryRoute(const AssignOrdersPage()),
+        '/delivery/updates': _deliveryRoute(const DeliveryUpdatesPage()),
+        '/delivery/order-details':
+            _deliveryRoute(const DeliveryOrderDetailsScreen()),
+        '/delivery/picked-up': _deliveryRoute(const DeliveryPickedUpPage()),
+        '/delivery/out-for-delivery':
+            _deliveryRoute(const DeliveryOutForDeliveryPage()),
+        '/delivery/delivered': _deliveryRoute(const DeliveryDeliveredPage()),
+        '/delivery/notifications': _deliveryRoute(
+          const NotificationPage(deliveryMode: true),
+        ),
+        '/delivery/settings': _deliveryRoute(const DeliverySettingsPage()),
+        '/delivery/profile': _deliveryRoute(const DeliveryStaffPage()),
 
         // ── Categories (shared) ──
-        '/categories': (_) => const CategoriesPage(),
+        '/categories': _customerRoute(const CategoriesPage()),
       },
       onGenerateRoute: (settings) {
         if (settings.name == '/product-detail') {
@@ -154,10 +201,17 @@ class MyApp extends StatelessWidget {
             );
           }
           return MaterialPageRoute(
-            builder: (_) => ProductDetailsPage(product: product),
+            builder: (_) => AuthGuard(
+              requiredRole: 'Customer',
+              child: ProductDetailsPage(product: product),
+            ),
           );
         }
-        return MaterialPageRoute(builder: (_) => const LoginPage());
+        return MaterialPageRoute(
+          builder: (_) => const Scaffold(
+            body: Center(child: Text('Page not found')),
+          ),
+        );
       },
     );
   }

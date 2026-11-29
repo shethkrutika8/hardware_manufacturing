@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:hardware_manufacturing/screen/common_widgets.dart';
 import 'package:hardware_manufacturing/screen/panel_scaffold.dart';
-import 'package:hardware_manufacturing/screen/firebase_service.dart';
 
 class AdminSettingsPage extends StatelessWidget {
   const AdminSettingsPage({super.key});
@@ -31,38 +30,6 @@ class AdminSettingsPage extends StatelessWidget {
           icon: Icons.lock_outline,
           label: 'Change Password',
           route: '/forgot-password',
-        ),
-        const SizedBox(height: 12),
-        ListTile(
-          tileColor: Colors.white.withValues(alpha: 0.15),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          leading: const Icon(Icons.cloud_upload_outlined, color: Colors.greenAccent),
-          title: const Text(
-            'Sync / Seed Sample Data to Firebase',
-            style: TextStyle(
-              color: Colors.greenAccent,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          subtitle: const Text(
-            'Populates products, categories, orders & users in Firestore',
-            style: TextStyle(color: Colors.white70, fontSize: 11),
-          ),
-          trailing: const Icon(Icons.chevron_right, color: Colors.white54),
-          onTap: () async {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Uploading sample entries to Firestore...')),
-            );
-            await FirebaseService.instance.seedInitialDataIfEmpty(forceSeed: true);
-            if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Successfully added entries to Firebase! Check Firestore Console.'),
-                  backgroundColor: Colors.green,
-                ),
-              );
-            }
-          },
         ),
         const SizedBox(height: 12),
         _settingsTile(
@@ -97,7 +64,7 @@ class AdminSettingsPage extends StatelessWidget {
       trailing: const Icon(Icons.chevron_right, color: Colors.white54),
       onTap: () {
         if (isLogout) {
-          Navigator.pushNamedAndRemoveUntil(context, route, (r) => false);
+          signOutAndNavigateToLogin(context);
         } else {
           Navigator.pushNamed(context, route);
         }

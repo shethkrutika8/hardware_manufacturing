@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart' show FirebaseException;
 import 'package:hardware_manufacturing/screen/cart_store.dart';
 import 'package:hardware_manufacturing/screen/notification_store.dart';
 import 'package:hardware_manufacturing/screen/wishlist_store.dart';
+import 'package:hardware_manufacturing/screen/firebase_service.dart';
 
 // Palette sampled from the reference design screenshots.
 const Color kAppBarBlue = Color(0xff6196c6);
@@ -47,32 +49,72 @@ class AppAssetImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    Widget imageErrorBuilder(
+      BuildContext context,
+      Object error,
+      StackTrace? stackTrace,
+    ) {
+      return SizedBox(
+        width: width,
+        height: height,
+        child: ColoredBox(
+          color: const Color(0xffe8eef5),
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: Text(
+                missingNote ?? 'Product image unavailable',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 11, color: Colors.black54),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (path.startsWith('http://') || path.startsWith('https://')) {
+      return Image.network(
+        path,
+        fit: fit,
+        width: width,
+        height: height,
+        errorBuilder: imageErrorBuilder,
+      );
+    }
     return Image.asset(
       path,
       fit: fit,
       width: width,
       height: height,
-      errorBuilder: (context, error, stackTrace) {
-        // Keep the same box if this asset is missing so layout stays unchanged.
-        return SizedBox(
-          width: width,
-          height: height,
-          child: ColoredBox(
-            color: const Color(0xffe8eef5),
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(8),
-                child: Text(
-                  missingNote ?? 'Add image later: $path',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 11, color: Colors.black54),
-                ),
-              ),
-            ),
-          ),
-        );
-      },
+      errorBuilder: imageErrorBuilder,
     );
+  }
+}
+
+void showFirebaseOperationError(BuildContext context, Object error) {
+  final message =
+      error is FirebaseException && error.code == 'permission-denied'
+      ? 'Firestore access denied. Sign out and sign in again, or ask the '
+            'Firebase administrator to deploy the project Firestore rules.'
+      : 'Firebase operation failed: $error';
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(message),
+      backgroundColor: Colors.red.shade700,
+      duration: const Duration(seconds: 5),
+    ),
+  );
+}
+
+Future<void> signOutAndNavigateToLogin(BuildContext context) async {
+  try {
+    await FirebaseService.instance.signOut();
+    if (context.mounted) {
+      Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
+    }
+  } catch (error) {
+    if (context.mounted) showFirebaseOperationError(context, error);
   }
 }
 
@@ -412,6 +454,7 @@ class BuildTechDrawer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final user = FirebaseService.instance.currentUser;
     final menuItems = [
       {'label': 'Home', 'icon': Icons.home_outlined, 'route': '/home'},
       {'label': 'About Us', 'icon': Icons.info_outline, 'route': '/about'},
@@ -481,17 +524,17 @@ class BuildTechDrawer extends StatelessWidget {
               children: [
                 const BuildTechLogo(width: 150, height: 46),
                 const SizedBox(height: 12),
-                const Text(
-                  'Krutika Sheth',
-                  style: TextStyle(
+                Text(
+                  user?.displayName ?? 'Signed-in customer',
+                  style: const TextStyle(
                     color: Colors.white,
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                const Text(
-                  'shethkrutika8@gmail.com',
-                  style: TextStyle(color: Colors.white70, fontSize: 12),
+                Text(
+                  user?.email ?? 'Account details are managed in Firebase',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
                 ),
               ],
             ),
@@ -666,9 +709,7 @@ class AdminDrawer extends StatelessWidget {
             ),
             onTap: () {
               Navigator.of(context).pop();
-              Navigator.of(
-                context,
-              ).pushNamedAndRemoveUntil('/login', (r) => false);
+              signOutAndNavigateToLogin(context);
             },
           ),
         ],
@@ -806,9 +847,7 @@ class DeliveryDrawer extends StatelessWidget {
             ),
             onTap: () {
               Navigator.of(context).pop();
-              Navigator.of(
-                context,
-              ).pushNamedAndRemoveUntil('/login', (r) => false);
+              signOutAndNavigateToLogin(context);
             },
           ),
         ],
@@ -843,7 +882,13 @@ class WishlistHeartButton extends StatelessWidget {
             color: wished ? Colors.red : (color ?? Colors.grey.shade500),
             size: size,
           ),
-          onPressed: () => WishlistStore.toggle(productId),
+          onPressed: () async {
+            try {
+              await WishlistStore.toggle(productId);
+            } catch (error) {
+              if (context.mounted) showFirebaseOperationError(context, error);
+            }
+          },
         );
       },
     );

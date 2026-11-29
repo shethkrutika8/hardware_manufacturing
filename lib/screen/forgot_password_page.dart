@@ -12,7 +12,7 @@ class ForgotPasswordPage extends StatefulWidget {
 class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
-  String? _demoOtp;
+  bool _isSending = false;
 
   @override
   void dispose() {
@@ -20,8 +20,9 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
     super.dispose();
   }
 
-  Future<void> _sendOtp({required bool resend}) async {
+  Future<void> _sendResetLink() async {
     if (!_formKey.currentState!.validate()) return;
+    setState(() => _isSending = true);
     try {
       await FirebaseService.instance.sendPasswordReset(_emailController.text);
       if (mounted) {
@@ -42,6 +43,9 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
         );
       }
     }
+    finally {
+      if (mounted) setState(() => _isSending = false);
+    }
   }
 
   @override
@@ -58,7 +62,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
           child: Column(
             children: [
               const Text(
-                "Enter your email ID and we'll send you a verification code.",
+                "Enter your email address and Firebase will send you a password reset link.",
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 11, color: Color(0xff2b3a45), height: 1.5),
               ),
@@ -75,17 +79,17 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
               ),
               const SizedBox(height: 40),
               PrimaryBlueButton(
-                label: 'Send OTP',
-                onPressed: () => _sendOtp(resend: false),
+                label: _isSending ? 'Sending...' : 'Send Reset Link',
+                onPressed: _isSending ? null : _sendResetLink,
               ),
               const SizedBox(height: 10),
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton(
-                  onPressed: () => _sendOtp(resend: true),
+                  onPressed: _isSending ? null : _sendResetLink,
                   style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 4)),
                   child: const Text(
-                    'Resend OTP',
+                    'Resend reset link',
                     style: TextStyle(
                       color: Color(0xff40505c),
                       fontSize: 10,
@@ -94,25 +98,18 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                   ),
                 ),
               ),
-              if (_demoOtp != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  'Demo OTP: $_demoOtp',
-                  style: const TextStyle(color: kNavy, fontWeight: FontWeight.w600, fontSize: 12),
+              const SizedBox(height: 4),
+              TextButton(
+                onPressed: () => Navigator.pushNamedAndRemoveUntil(
+                  context,
+                  '/login',
+                  (route) => false,
                 ),
-                const SizedBox(height: 4),
-                TextButton(
-                  onPressed: () => Navigator.pushNamedAndRemoveUntil(
-                    context,
-                    '/login',
-                    (route) => false,
-                  ),
-                  child: const Text(
-                    'Back to Sign In',
-                    style: TextStyle(fontSize: 10, color: kIndigo),
-                  ),
+                child: const Text(
+                  'Back to Sign In',
+                  style: TextStyle(fontSize: 10, color: kIndigo),
                 ),
-              ],
+              ),
             ],
           ),
         ),

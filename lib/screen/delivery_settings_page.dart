@@ -64,7 +64,7 @@ class DeliverySettingsPage extends StatelessWidget {
       trailing: const Icon(Icons.chevron_right, color: Colors.white54),
       onTap: () {
         if (isLogout) {
-          Navigator.pushNamedAndRemoveUntil(context, route, (r) => false);
+          signOutAndNavigateToLogin(context);
         } else {
           Navigator.pushNamed(context, route);
         }

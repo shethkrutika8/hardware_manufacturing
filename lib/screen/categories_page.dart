@@ -4,22 +4,14 @@ import 'package:hardware_manufacturing/screen/common_widgets.dart';
 import 'package:hardware_manufacturing/screen/firebase_service.dart';
 
 class CategoriesPage extends StatelessWidget {
-  const CategoriesPage({super.key});
+  const CategoriesPage({super.key, this.adminMode = false});
 
-  final List<String> fallbackCategories = const [
-    'Power Tools',
-    'Hand Tools',
-    'Fasteners', 
-    'Plumbing',
-    'Electrical',
-    'Safety',
-    'Building Materials',
-  ];
+  final bool adminMode;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      drawer: const AdminDrawer(),
+      drawer: adminMode ? const AdminDrawer() : const BuildTechDrawer(),
       appBar: AppBar(
         backgroundColor: kAppBarBlue,
         elevation: 0,
@@ -28,6 +20,15 @@ class CategoriesPage extends StatelessWidget {
           'Categories',
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
+        actions: adminMode
+            ? [
+                IconButton(
+                  tooltip: 'Add category',
+                  icon: const Icon(Icons.add),
+                  onPressed: () => _showAddCategoryDialog(context),
+                ),
+              ]
+            : null,
       ),
       body: Container(
         width: double.infinity,
@@ -36,37 +37,52 @@ class CategoriesPage extends StatelessWidget {
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [
-              Color(0xFF69A6D5),
-              Color(0xFF365D7B),
-            ],
+            colors: [Color(0xFF69A6D5), Color(0xFF365D7B)],
           ),
         ),
         child: SafeArea(
           child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: FirebaseService.instance.streamCategories(),
             builder: (context, snapshot) {
-              List<String> list = [];
-              if (snapshot.hasData && snapshot.data!.docs.isNotEmpty) {
-                list = snapshot.data!.docs
-                    .map((d) => (d.data()['categoryName'] ?? '').toString())
-                    .where((name) => name.isNotEmpty)
-                    .toList();
+              if (snapshot.hasError) {
+                return Center(
+                  child: Text(
+                    'Unable to load categories from Firebase:\n${snapshot.error}',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                );
               }
+              if (!snapshot.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final list = snapshot.data!.docs
+                  .map((d) => (d.data()['categoryName'] ?? '').toString())
+                  .where((name) => name.isNotEmpty)
+                  .toList();
               if (list.isEmpty) {
-                list = fallbackCategories;
+                return const Center(
+                  child: Text(
+                    'No categories have been added yet.',
+                    style: TextStyle(color: Colors.white),
+                  ),
+                );
               }
-
               return ListView(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 20,
+                ),
                 children: [
                   for (final cat in list) ...[
                     _categoryTile(context, cat),
                     const SizedBox(height: 14),
                   ],
                   const SizedBox(height: 16),
-                  _addProductButton(context),
-                  const SizedBox(height: 20),
+                  if (adminMode) ...[
+                    _addProductButton(context),
+                    const SizedBox(height: 20),
+                  ],
                 ],
               );
             },
@@ -76,10 +92,61 @@ class CategoriesPage extends StatelessWidget {
     );
   }
 
+  Future<void> _showAddCategoryDialog(BuildContext context) async {
+    final nameController = TextEditingController();
+    final descriptionController = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Add category'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameController,
+              decoration: const InputDecoration(labelText: 'Category name'),
+            ),
+            TextField(
+              controller: descriptionController,
+              decoration: const InputDecoration(labelText: 'Description'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              if (nameController.text.trim().isEmpty) return;
+              try {
+                await FirebaseService.instance.addCategory(
+                  categoryName: nameController.text,
+                  description: descriptionController.text,
+                );
+                if (dialogContext.mounted) {
+                  Navigator.pop(dialogContext);
+                }
+              } catch (error) {
+                if (context.mounted) {
+                  showFirebaseOperationError(context, error);
+                }
+              }
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    nameController.dispose();
+    descriptionController.dispose();
+  }
+
   Widget _categoryTile(BuildContext context, String title) {
     return InkWell(
       onTap: () {
-        Navigator.pushNamed(context, '/products');
+        Navigator.pushNamed(context, '/products', arguments: title);
       },
       borderRadius: BorderRadius.circular(16),
       child: Container(
@@ -98,7 +165,11 @@ class CategoriesPage extends StatelessWidget {
         ),
         child: Row(
           children: [
-            const Icon(Icons.category_outlined, color: Color(0xFF365D7B), size: 22),
+            const Icon(
+              Icons.category_outlined,
+              color: Color(0xFF365D7B),
+              size: 22,
+            ),
             const SizedBox(width: 14),
             Expanded(
               child: Text(
@@ -128,10 +199,7 @@ class CategoriesPage extends StatelessWidget {
         icon: const Icon(Icons.add_circle_outline, size: 20),
         label: const Text(
           'Add New Product',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-          ),
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
         ),
         style: ElevatedButton.styleFrom(
           backgroundColor: const Color(0xFF6EA9DE),

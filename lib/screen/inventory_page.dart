@@ -13,25 +13,12 @@ class InventoryPage extends StatefulWidget {
 class _InventoryPageState extends State<InventoryPage> {
   String selectedFilter = 'All';
 
-  final List<Order> defaultFallbackOrders = const [
-    Order(id: 'BTD1234567890', status: 'Processing'),
-    Order(id: 'BTD6278364752', status: 'Processing'),
-    Order(id: 'BTD6278365778', status: 'Shipped'),
-    Order(id: 'BTD6278378689', status: 'Shipped'),
-    Order(id: 'BTD6278376432', status: 'Cancelled'),
-    Order(id: 'BTD6768364752', status: 'Delivered'),
-  ];
-
   final List<String> filters = [
     'All',
     'Processing',
     'Shipped',
     'Delivered',
   ];
-
-  List<Order> get filteredOrders {
-    return defaultFallbackOrders;
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -88,6 +75,15 @@ class _InventoryPageState extends State<InventoryPage> {
                 child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                   stream: FirebaseService.instance.streamAllOrders(),
                   builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return Center(
+                        child: Text(
+                          'Unable to load orders from Firebase:\n${snapshot.error}',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                      );
+                    }
                     if (snapshot.connectionState == ConnectionState.waiting) {
                       return const Center(
                         child: CircularProgressIndicator(color: Colors.white),
@@ -100,11 +96,13 @@ class _InventoryPageState extends State<InventoryPage> {
                       for (final doc in snapshot.data!.docs) {
                         final data = doc.data();
                         final id = data['orderId'] ?? doc.id;
-                        final status = data['status'] ?? 'Processing';
-                        displayList.add(Order(id: id, status: status));
+                        final status =
+                            (data['orderStatus'] ?? data['status'] ?? 'Processing')
+                                .toString();
+                        displayList.add(
+                          Order(id: id.toString(), status: status),
+                        );
                       }
-                    } else {
-                      displayList = List.from(defaultFallbackOrders);
                     }
 
                     if (selectedFilter != 'All') {
@@ -178,7 +176,11 @@ class _InventoryPageState extends State<InventoryPage> {
 
   Widget _orderCard(String orderId, String status) {
     return InkWell(
-      onTap: () => Navigator.pushNamed(context, '/delivery/order-details'),
+      onTap: () => Navigator.pushNamed(
+        context,
+        '/admin/order-details',
+        arguments: orderId,
+      ),
       borderRadius: BorderRadius.circular(14),
       child: Container(
         width: double.infinity,

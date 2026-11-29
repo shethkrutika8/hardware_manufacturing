@@ -233,10 +233,9 @@ class DeliveryStaffPage extends StatelessWidget {
             child: const Text('Cancel'),
           ),
           TextButton(
-            onPressed: () {
+            onPressed: () async {
               Navigator.of(dCtx).pop();
-              Navigator.of(context)
-                  .pushNamedAndRemoveUntil('/login', (r) => false);
+              await signOutAndNavigateToLogin(context);
             },
             child: const Text('Log Out',
                 style: TextStyle(color: Colors.red)),

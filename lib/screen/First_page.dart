@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hardware_manufacturing/screen/common_widgets.dart';
+import 'package:hardware_manufacturing/screen/firebase_service.dart';
+import 'package:hardware_manufacturing/screen/product_model.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -9,39 +11,6 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  final List<Map<String, String?>> categories = [
-    {
-      'title': 'Power Tools',
-      'image': 'assets/images/6.PNG',
-      'category': 'Power Tools',
-    },
-    {
-      'title': 'Hand Tools',
-      'image': 'assets/images/toolkit.png',
-      'category': 'Hand Tools',
-    },
-    {
-      'title': 'Fasteners',
-      'image': 'assets/images/HEX_NUT.PNG',
-      'category': 'Fasteners',
-    },
-    {
-      'title': 'Abrasives',
-      'image': 'assets/images/5.PNG',
-      'category': 'Abrasives',
-    },
-    {
-      'title': 'Door & Window Hardware',
-      'image': 'assets/images/4.PNG',
-      'category': 'Door & Window',
-    },
-    {
-      'title': 'Paint & Decorating Tools',
-      'image': 'assets/images/lader.png',
-      'category': 'Equipment',
-    },
-  ];
-
   void _openProducts({String? category}) {
     Navigator.pushNamed(context, '/products', arguments: category);
   }
@@ -93,10 +62,7 @@ class _HomePageState extends State<HomePage> {
                                 fontSize: 16,
                                 fontWeight: FontWeight.bold,
                                 shadows: [
-                                  Shadow(
-                                    color: Colors.black45,
-                                    blurRadius: 4,
-                                  ),
+                                  Shadow(color: Colors.black45, blurRadius: 4),
                                 ],
                               ),
                             ),
@@ -157,19 +123,57 @@ class _HomePageState extends State<HomePage> {
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(14, 0, 14, 18),
-                  child: GridView.builder(
-                    itemCount: categories.length,
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
-                          crossAxisSpacing: 12,
-                          mainAxisSpacing: 6,
-                          childAspectRatio: 0.62,
-                        ),
-                    itemBuilder: (context, index) {
-                      return _categoryTile(categories[index]);
+                  child: StreamBuilder<List<Product>>(
+                    stream: FirebaseService.instance.streamProducts(),
+                    builder: (context, snapshot) {
+                      if (snapshot.hasError) {
+                        return Text(
+                          'Unable to load categories from Firebase:\n${snapshot.error}',
+                          style: const TextStyle(color: Colors.white),
+                          textAlign: TextAlign.center,
+                        );
+                      }
+                      if (!snapshot.hasData) {
+                        return const Center(
+                          child: CircularProgressIndicator(color: Colors.white),
+                        );
+                      }
+
+                      final categoryImages = <String, String>{};
+                      for (final product in snapshot.data!) {
+                        final category = product.category.trim();
+                        if (category.isNotEmpty) {
+                          categoryImages.putIfAbsent(
+                            category,
+                            () => product.image,
+                          );
+                        }
+                      }
+                      final categories = categoryImages.entries.toList()
+                        ..sort((a, b) => a.key.compareTo(b.key));
+                      if (categories.isEmpty) {
+                        return const Text(
+                          'No product categories are available yet.',
+                          style: TextStyle(color: Colors.white),
+                          textAlign: TextAlign.center,
+                        );
+                      }
+                      return GridView.builder(
+                        itemCount: categories.length,
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 2,
+                              crossAxisSpacing: 12,
+                              mainAxisSpacing: 6,
+                              childAspectRatio: 0.62,
+                            ),
+                        itemBuilder: (context, index) {
+                          final category = categories[index];
+                          return _categoryTile(category.key, category.value);
+                        },
+                      );
                     },
                   ),
                 ),
@@ -181,10 +185,9 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _categoryTile(Map<String, String?> cat) {
-    final image = cat['image'];
+  Widget _categoryTile(String category, String image) {
     return GestureDetector(
-      onTap: () => _openProducts(category: cat['category']),
+      onTap: () => _openProducts(category: category),
       child: Column(
         children: [
           Expanded(
@@ -196,29 +199,12 @@ class _HomePageState extends State<HomePage> {
                 borderRadius: BorderRadius.circular(10),
               ),
               clipBehavior: Clip.antiAlias,
-              child: image == null
-                  ? const ColoredBox(
-                      color: Color(0xffe8eef5),
-                      child: Center(
-                        child: Padding(
-                          padding: EdgeInsets.all(8),
-                          child: Text(
-                            'Coming soon',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: Colors.black54,
-                            ),
-                          ),
-                        ),
-                      ),
-                    )
-                  : AppAssetImage(path: image, fit: BoxFit.cover),
+              child: AppAssetImage(path: image, fit: BoxFit.cover),
             ),
           ),
           const SizedBox(height: 6),
           Text(
-            cat['title']!,
+            category,
             textAlign: TextAlign.center,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,

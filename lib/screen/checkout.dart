@@ -13,13 +13,12 @@ class CheckoutPage extends StatefulWidget {
 
 class _CheckoutPageState extends State<CheckoutPage> {
   final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController(text: 'Krutika Sheth');
-  final _phoneController = TextEditingController(text: '+91 5624356273');
-  final _addressController = TextEditingController(
-    text: 'Ambika Township, Jivraj Park, Rajkot, Gujarat 360004',
-  );
+  final _nameController = TextEditingController();
+  final _phoneController = TextEditingController();
+  final _addressController = TextEditingController();
   String _payment = 'UPI / Google Pay / Apple Pay';
-  bool _editing = false;
+  bool _editing = true;
+  bool _isLoadingProfile = true;
 
   static const List<Map<String, Object>> _paymentOptions = [
     {
@@ -45,6 +44,40 @@ class _CheckoutPageState extends State<CheckoutPage> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  Future<void> _loadProfile() async {
+    try {
+      final user = FirebaseService.instance.currentUser;
+      if (user != null) {
+        final profile =
+            await FirebaseService.instance.getUserProfile(user.uid);
+        if (mounted) {
+          _nameController.text =
+              (profile?['fullName'] ?? profile?['name'] ?? user.displayName ?? '')
+                  .toString();
+          _phoneController.text =
+              (profile?['phoneNumber'] ??
+                      profile?['mobile'] ??
+                      profile?['phone'] ??
+                      '')
+                  .toString();
+          _addressController.text = (profile?['address'] ?? '').toString();
+          _editing = _addressController.text.isEmpty;
+          setState(() {});
+        }
+      }
+    } catch (error) {
+      if (mounted) showFirebaseOperationError(context, error);
+    } finally {
+      if (mounted) setState(() => _isLoadingProfile = false);
+    }
+  }
+
+  @override
   void dispose() {
     _nameController.dispose();
     _phoneController.dispose();
@@ -61,32 +94,46 @@ class _CheckoutPageState extends State<CheckoutPage> {
       ).showSnackBar(const SnackBar(content: Text('Your cart is empty')));
       return;
     }
+    if (_nameController.text.trim().isEmpty ||
+        _phoneController.text.trim().length < 10 ||
+        _addressController.text.trim().isEmpty) {
+      setState(() => _editing = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter a valid name, phone number, and delivery address.'),
+        ),
+      );
+      return;
+    }
     if (_editing && !_formKey.currentState!.validate()) return;
 
     setState(() => _isPlacingOrder = true);
     try {
-      // 1. Save to Firebase Firestore
-      await FirebaseService.instance.placeOrder(
+      final user = FirebaseService.instance.currentUser;
+      if (user == null) throw StateError('Sign in before placing an order.');
+      await FirebaseService.instance.updateUserProfile(
+        uid: user.uid,
+        name: _nameController.text,
+        mobile: _phoneController.text,
+        address: _addressController.text,
+      );
+      const paymentLabelSuffix = ' (demo selection; payment not processed)';
+      final orderId = await FirebaseService.instance.placeOrder(
         customerName: _nameController.text.trim(),
         phone: _phoneController.text.trim(),
         address: _addressController.text.trim(),
-        paymentLabel: '$_payment (Demo — no payment processed)',
+        paymentLabel: '$_payment$paymentLabelSuffix',
         items: List.from(CartStore.items),
-        subtotal: CartStore.subtotal,
-        tax: CartStore.tax,
-        shipping: CartStore.shipping,
-        total: CartStore.total,
       );
 
-      // 2. Keep local sync for the immediate confirmation view
       OrderStore.placeFromCart(
+        orderId: orderId,
         customerName: _nameController.text.trim(),
         phone: _phoneController.text.trim(),
         address: _addressController.text.trim(),
-        paymentLabel: '$_payment (Demo — no payment processed)',
+        paymentLabel: '$_payment$paymentLabelSuffix',
       );
 
-      CartStore.clear();
       if (mounted) {
         Navigator.pushReplacementNamed(context, '/order-placed');
       }
@@ -117,6 +164,9 @@ class _CheckoutPageState extends State<CheckoutPage> {
             child: ValueListenableBuilder<int>(
               valueListenable: CartStore.cartChangeNotifier,
               builder: (context, _, _) {
+                if (_isLoadingProfile) {
+                  return const Center(child: CircularProgressIndicator());
+                }
                 return Form(
                   key: _formKey,
                   child: ListView(

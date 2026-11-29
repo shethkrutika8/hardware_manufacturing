@@ -1,7 +1,8 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:hardware_manufacturing/screen/common_widgets.dart';
+import 'package:hardware_manufacturing/screen/firebase_service.dart';
 
-/// Delivery Updates — reachable via /delivery/updates
 class DeliveryUpdatesPage extends StatefulWidget {
   const DeliveryUpdatesPage({super.key});
 
@@ -10,31 +11,11 @@ class DeliveryUpdatesPage extends StatefulWidget {
 }
 
 class _DeliveryUpdatesPageState extends State<DeliveryUpdatesPage> {
-  final List<String> orders = [
-    'BTD1234567890',
-    'BTD6278364752',
-    'BTD6278365778',
-    'BTD6278378689',
-  ];
-
-  int currentStep = 2; // 0=Assigned,1=Picked Up,2=Out for Delivery,3=Delivered
-
-  final List<String> steps = [
-    'Assigned',
-    'Picked Up',
-    'Out for Delivery',
-    'Delivered',
-  ];
-
-  final List<IconData> stepIcons = [
-    Icons.assignment_outlined,
-    Icons.local_shipping_outlined,
-    Icons.delivery_dining_outlined,
-    Icons.check_circle_outline,
-  ];
+  bool _isUpdating = false;
 
   @override
   Widget build(BuildContext context) {
+    final orderId = ModalRoute.of(context)?.settings.arguments as String?;
     return Scaffold(
       drawer: const DeliveryDrawer(),
       appBar: AppBar(
@@ -49,203 +30,163 @@ class _DeliveryUpdatesPageState extends State<DeliveryUpdatesPage> {
       body: Container(
         width: double.infinity,
         height: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFF67A4D2), Color(0xFF365D7B)],
-          ),
-        ),
+        decoration: kPageGradient,
         child: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              // ── Progress stepper ──
-              const Text(
-                'Delivery Progress',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 14),
-              _buildProgressStepper(),
-
-              const SizedBox(height: 28),
-
-              // ── Update status button ──
-              if (currentStep < steps.length - 1)
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: const Color(0xFF365D7B),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  icon: const Icon(Icons.update),
-                  label: Text(
-                    'Mark as ${steps[currentStep + 1]}',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  onPressed: () {
-                    setState(() => currentStep++);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                            'Status updated to ${steps[currentStep]}'),
-                        duration: const Duration(seconds: 2),
-                      ),
-                    );
-                  },
-                )
-              else
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.green.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.greenAccent),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.check_circle,
-                          color: Colors.greenAccent, size: 22),
-                      SizedBox(width: 10),
-                      Text(
-                        'All orders delivered!',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-              const SizedBox(height: 28),
-
-              // ── Complete orders ──
-              const Text(
-                'Complete Orders',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 1.2,
-                ),
-              ),
-              const SizedBox(height: 12),
-              ...orders.map((id) => Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: _orderCard(id),
-                  )),
-            ],
-          ),
+          child: orderId == null || orderId.isEmpty
+              ? _assignedOrders()
+              : _orderStatus(orderId),
         ),
       ),
     );
   }
 
-  Widget _buildProgressStepper() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Column(
-        children: List.generate(steps.length, (i) {
-          final done = i <= currentStep;
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Column(
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: done ? Colors.white : Colors.white24,
-                      shape: BoxShape.circle,
-                    ),
-                    alignment: Alignment.center,
-                    child: Icon(
-                      stepIcons[i],
-                      size: 18,
-                      color: done
-                          ? const Color(0xFF365D7B)
-                          : Colors.white54,
-                    ),
+  Widget _assignedOrders() {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseService.instance.streamAssignedOrders(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(
+            child: Text(
+              'Unable to load assigned orders:\n${snapshot.error}',
+              style: const TextStyle(color: Colors.white),
+              textAlign: TextAlign.center,
+            ),
+          );
+        }
+        if (!snapshot.hasData) {
+          return const Center(
+            child: CircularProgressIndicator(color: Colors.white),
+          );
+        }
+        final docs = snapshot.data!.docs;
+        if (docs.isEmpty) {
+          return const Center(
+            child: Text(
+              'No orders have been assigned to you.',
+              style: TextStyle(color: Colors.white),
+            ),
+          );
+        }
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            const Text(
+              'Select an assigned order',
+              style: TextStyle(color: Colors.white, fontSize: 16),
+            ),
+            const SizedBox(height: 12),
+            for (final doc in docs)
+              Card(
+                child: ListTile(
+                  title: Text((doc.data()['orderId'] ?? doc.id).toString()),
+                  subtitle: Text(
+                    (doc.data()['orderStatus'] ?? 'Processing').toString(),
                   ),
-                  if (i < steps.length - 1)
-                    Container(
-                      width: 2,
-                      height: 30,
-                      color: done ? Colors.white70 : Colors.white24,
-                    ),
-                ],
-              ),
-              const SizedBox(width: 14),
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  steps[i],
-                  style: TextStyle(
-                    color: done ? Colors.white : Colors.white54,
-                    fontSize: 14,
-                    fontWeight:
-                        done ? FontWeight.w600 : FontWeight.normal,
+                  trailing: const Icon(Icons.arrow_forward_ios),
+                  onTap: () => Navigator.pushNamed(
+                    context,
+                    '/delivery/updates',
+                    arguments: doc.id,
                   ),
                 ),
               ),
-            ],
-          );
-        }),
-      ),
+          ],
+        );
+      },
     );
   }
 
-  Widget _orderCard(String orderId) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.receipt_long,
-              color: Color(0xFF365D7B), size: 20),
-          const SizedBox(width: 12),
-          Expanded(
+  Widget _orderStatus(String orderId) {
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: FirebaseService.instance.streamOrder(orderId),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(
             child: Text(
-              orderId,
+              'Unable to load order:\n${snapshot.error}',
+              style: const TextStyle(color: Colors.white),
+              textAlign: TextAlign.center,
+            ),
+          );
+        }
+        if (!snapshot.hasData) {
+          return const Center(
+            child: CircularProgressIndicator(color: Colors.white),
+          );
+        }
+        if (!snapshot.data!.exists) {
+          return const Center(
+            child: Text(
+              'This order is not assigned to your account.',
+              style: TextStyle(color: Colors.white),
+            ),
+          );
+        }
+
+        final status =
+            (snapshot.data!.data()?['orderStatus'] ??
+                    snapshot.data!.data()?['status'] ??
+                    'Processing')
+                .toString();
+        final nextStatus = status == 'Processing'
+            ? 'Shipped'
+            : status == 'Shipped'
+            ? 'Delivered'
+            : null;
+        return ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            Text(
+              'Order $orderId',
               style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
               ),
             ),
-          ),
-          Container(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: const Color(0xFF899AE0).withValues(alpha: 0.3),
-              borderRadius: BorderRadius.circular(8),
+            const SizedBox(height: 20),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.local_shipping_outlined),
+                title: const Text('Current delivery status'),
+                subtitle: Text(status),
+              ),
             ),
-            child: Text(
-              steps[currentStep],
-              style: const TextStyle(
-                  color: Color(0xFF4E5FA4),
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
-      ),
+            const SizedBox(height: 20),
+            if (nextStatus != null)
+              ElevatedButton.icon(
+                icon: const Icon(Icons.update),
+                label: Text(
+                  _isUpdating ? 'Updating...' : 'Mark as $nextStatus',
+                ),
+                onPressed: _isUpdating
+                    ? null
+                    : () => _updateStatus(orderId, nextStatus),
+              )
+            else
+              const Text(
+                'This order is complete.',
+                style: TextStyle(color: Colors.white),
+              ),
+          ],
+        );
+      },
     );
+  }
+
+  Future<void> _updateStatus(String orderId, String status) async {
+    setState(() => _isUpdating = true);
+    try {
+      await FirebaseService.instance.updateOrderStatus(orderId, status);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Order status saved as $status.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) showFirebaseOperationError(context, error);
+    } finally {
+      if (mounted) setState(() => _isUpdating = false);
+    }
   }
 }

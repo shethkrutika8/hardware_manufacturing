@@ -20,6 +20,18 @@ class _CartPageState extends State<CartPage> {
             child: ValueListenableBuilder<int>(
               valueListenable: CartStore.cartChangeNotifier,
               builder: (context, _, _) {
+                if (CartStore.isLoading) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (CartStore.lastError != null) {
+                  return Center(
+                    child: Text(
+                      'Unable to load your cart:\n${CartStore.lastError}',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                  );
+                }
                 final cartItems = CartStore.items;
                 if (cartItems.isEmpty) {
                   return Center(
@@ -91,8 +103,15 @@ class _CartPageState extends State<CartPage> {
                     _totalRow('GST (18%)', formatRupees(CartStore.tax)),
                     const SizedBox(height: 4),
                     _totalRow(
+                      'Delivery',
+                      CartStore.shipping == 0
+                          ? 'Free'
+                          : formatRupees(CartStore.shipping),
+                    ),
+                    const SizedBox(height: 4),
+                    _totalRow(
                       'Total',
-                      formatRupees(CartStore.cartTotal),
+                      formatRupees(CartStore.total),
                       bold: true,
                     ),
                     const SizedBox(height: 14),
@@ -164,7 +183,10 @@ class _CartPageState extends State<CartPage> {
                 const SizedBox(height: 6),
                 Row(
                   children: [
-                    _qtyButton(Icons.remove, () => CartStore.decrement(index)),
+                    _qtyButton(
+                      Icons.remove,
+                      () => _runCartAction(() => CartStore.decrement(index)),
+                    ),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                       child: Text(
@@ -175,7 +197,10 @@ class _CartPageState extends State<CartPage> {
                         ),
                       ),
                     ),
-                    _qtyButton(Icons.add, () => CartStore.increment(index)),
+                    _qtyButton(
+                      Icons.add,
+                      () => _runCartAction(() => CartStore.increment(index)),
+                    ),
                   ],
                 ),
               ],
@@ -187,7 +212,8 @@ class _CartPageState extends State<CartPage> {
             children: [
               IconButton(
                 visualDensity: VisualDensity.compact,
-                onPressed: () => CartStore.removeItem(index),
+                onPressed: () =>
+                    _runCartAction(() => CartStore.removeItem(index)),
                 icon: Icon(
                   Icons.delete_outline,
                   size: 18,
@@ -218,5 +244,13 @@ class _CartPageState extends State<CartPage> {
         child: Icon(icon, size: 13),
       ),
     );
+  }
+
+  Future<void> _runCartAction(Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (error) {
+      if (mounted) showFirebaseOperationError(context, error);
+    }
   }
 }

@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:hardware_manufacturing/screen/cart_store.dart';
 import 'package:hardware_manufacturing/screen/common_widgets.dart';
+import 'package:hardware_manufacturing/screen/firebase_service.dart';
 import 'package:hardware_manufacturing/screen/product_model.dart';
 
 class ProductDetailsPage extends StatefulWidget {
@@ -14,17 +18,51 @@ class ProductDetailsPage extends StatefulWidget {
 
 class _ProductDetailsPageState extends State<ProductDetailsPage> {
   int quantity = 1;
+  late Product _product;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _productSubscription;
+  Object? _loadError;
 
-  Product get product => widget.product;
+  Product get product => _product;
 
-  void _addToCart({required bool goToCart}) {
-    CartStore.addProduct(product, quantity);
-    if (goToCart) {
-      Navigator.pushNamed(context, '/cart');
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${product.name} added to cart')),
-      );
+  @override
+  void initState() {
+    super.initState();
+    _product = widget.product;
+    _productSubscription =
+        FirebaseService.instance.streamProduct(widget.product.id).listen(
+      (snapshot) {
+        if (!snapshot.exists) {
+          setState(() => _loadError = 'This product is no longer available.');
+          return;
+        }
+        setState(() {
+          _product = Product.fromFirestore(snapshot.id, snapshot.data()!);
+          _loadError = null;
+        });
+      },
+      onError: (Object error) => setState(() => _loadError = error),
+    );
+  }
+
+  @override
+  void dispose() {
+    _productSubscription?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _addToCart({required bool goToCart}) async {
+    try {
+      await CartStore.addProduct(product, quantity);
+      if (!mounted) return;
+      if (goToCart) {
+        Navigator.pushNamed(context, '/cart');
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${product.name} added to cart')),
+        );
+      }
+    } catch (error) {
+      if (mounted) showFirebaseOperationError(context, error);
     }
   }
 
@@ -40,6 +78,17 @@ class _ProductDetailsPageState extends State<ProductDetailsPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_loadError != null) {
+      return BluePageScaffold(
+        body: Center(
+          child: Text(
+            'Unable to load product from Firebase:\n$_loadError',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.white),
+          ),
+        ),
+      );
+    }
     return BluePageScaffold(
       drawer: false,
       appBar: BuildTechAppBar(
@@ -213,9 +262,17 @@ class _ProductDetailsPageState extends State<ProductDetailsPage> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: OutlinedButton(
-                        onPressed: () {
-                          CartStore.addProduct(product, quantity);
-                          Navigator.pushNamed(context, '/checkout');
+                        onPressed: () async {
+                          try {
+                            await CartStore.addProduct(product, quantity);
+                            if (context.mounted) {
+                              Navigator.pushNamed(context, '/checkout');
+                            }
+                          } catch (error) {
+                            if (context.mounted) {
+                              showFirebaseOperationError(context, error);
+                            }
+                          }
                         },
                         style: OutlinedButton.styleFrom(
                           foregroundColor: Colors.white,

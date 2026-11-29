@@ -30,6 +30,15 @@ class WishlistPage extends StatelessWidget {
             child: ValueListenableBuilder<int>(
               valueListenable: WishlistStore.wishlistChangeNotifier,
               builder: (context, _, _) {
+                if (WishlistStore.lastError != null) {
+                  return Center(
+                    child: Text(
+                      'Unable to load your wishlist:\n${WishlistStore.lastError}',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                  );
+                }
                 final products = WishlistStore.products;
                 if (products.isEmpty) {
                   return const Center(
@@ -105,22 +114,31 @@ class WishlistPage extends StatelessWidget {
                               ),
                               const SizedBox(height: 6),
                               InkWell(
-                                onTap: () {
-                                  CartStore.addProduct(product, 1);
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        '${product.name} added to cart',
-                                      ),
-                                      action: SnackBarAction(
-                                        label: 'Cart',
-                                        onPressed: () => Navigator.pushNamed(
-                                          context,
-                                          '/cart',
+                                onTap: () async {
+                                  try {
+                                    await CartStore.addProduct(product, 1);
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            '${product.name} added to cart',
+                                          ),
+                                          action: SnackBarAction(
+                                            label: 'Cart',
+                                            onPressed: () =>
+                                                Navigator.pushNamed(
+                                              context,
+                                              '/cart',
+                                            ),
+                                          ),
                                         ),
-                                      ),
-                                    ),
-                                  );
+                                      );
+                                    }
+                                  } catch (error) {
+                                    if (context.mounted) {
+                                      showFirebaseOperationError(context, error);
+                                    }
+                                  }
                                 },
                                 child: const Icon(
                                   Icons.add_shopping_cart,

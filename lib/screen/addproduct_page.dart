@@ -16,6 +16,11 @@ class _AddProductPageState extends State<AddProductPage> {
   final TextEditingController priceController = TextEditingController();
   final TextEditingController stockController = TextEditingController();
   final TextEditingController descriptionController = TextEditingController();
+  final TextEditingController brandController = TextEditingController();
+  final TextEditingController imageController = TextEditingController();
+  final TextEditingController specificationsController = TextEditingController();
+  final TextEditingController manufacturingController =
+      TextEditingController();
   bool _isSaving = false;
 
   Future<void> saveProduct() async {
@@ -23,8 +28,8 @@ class _AddProductPageState extends State<AddProductPage> {
 
     setState(() => _isSaving = true);
     try {
-      final price = double.tryParse(priceController.text) ?? 0.0;
-      final stock = int.tryParse(stockController.text) ?? 0;
+      final price = double.parse(priceController.text);
+      final stock = int.parse(stockController.text);
 
       await FirebaseService.instance.addProduct(
         name: productNameController.text,
@@ -32,6 +37,14 @@ class _AddProductPageState extends State<AddProductPage> {
         numericPrice: price,
         stock: stock,
         description: descriptionController.text,
+        brand: brandController.text,
+        image: imageController.text.trim().isEmpty
+            ? null
+            : imageController.text.trim(),
+        specifications: specificationsController.text,
+        manufacturingDetails: {
+          'details': manufacturingController.text.trim(),
+        },
       );
 
       if (mounted) {
@@ -66,6 +79,10 @@ class _AddProductPageState extends State<AddProductPage> {
     priceController.dispose();
     stockController.dispose();
     descriptionController.dispose();
+    brandController.dispose();
+    imageController.dispose();
+    specificationsController.dispose();
+    manufacturingController.dispose();
     super.dispose();
   }
 
@@ -135,6 +152,22 @@ class _AddProductPageState extends State<AddProductPage> {
                   ),
                   const SizedBox(height: 16),
 
+                  _buildLabel('Brand'),
+                  const SizedBox(height: 6),
+                  _buildTextFormField(
+                    controller: brandController,
+                    hintText: 'Brand name',
+                  ),
+                  const SizedBox(height: 16),
+
+                  _buildLabel('Product image URL or asset path'),
+                  const SizedBox(height: 6),
+                  _buildTextFormField(
+                    controller: imageController,
+                    hintText: 'https://... or assets/images/...',
+                  ),
+                  const SizedBox(height: 16),
+
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -150,9 +183,12 @@ class _AddProductPageState extends State<AddProductPage> {
                                   const TextInputType.numberWithOptions(
                                       decimal: true),
                               hintText: '0.00',
-                              validator: (v) => v == null || v.trim().isEmpty
-                                  ? 'Enter price'
-                                  : null,
+                              validator: (v) {
+                                final value = double.tryParse(v?.trim() ?? '');
+                                return value == null || value <= 0
+                                    ? 'Enter a price greater than zero'
+                                    : null;
+                              },
                             ),
                           ],
                         ),
@@ -168,9 +204,12 @@ class _AddProductPageState extends State<AddProductPage> {
                               controller: stockController,
                               keyboardType: TextInputType.number,
                               hintText: '0',
-                              validator: (v) => v == null || v.trim().isEmpty
-                                  ? 'Enter stock'
-                                  : null,
+                              validator: (v) {
+                                final value = int.tryParse(v?.trim() ?? '');
+                                return value == null || value < 0
+                                    ? 'Enter a non-negative stock amount'
+                                    : null;
+                              },
                             ),
                           ],
                         ),
@@ -184,6 +223,24 @@ class _AddProductPageState extends State<AddProductPage> {
                   _buildTextFormField(
                     controller: descriptionController,
                     hintText: 'Enter brief product specifications...',
+                    maxLines: 3,
+                  ),
+                  const SizedBox(height: 16),
+
+                  _buildLabel('Specifications'),
+                  const SizedBox(height: 6),
+                  _buildTextFormField(
+                    controller: specificationsController,
+                    hintText: 'Enter product specifications',
+                    maxLines: 3,
+                  ),
+                  const SizedBox(height: 16),
+
+                  _buildLabel('Manufacturing details'),
+                  const SizedBox(height: 6),
+                  _buildTextFormField(
+                    controller: manufacturingController,
+                    hintText: 'Material, grade, finish, and other details',
                     maxLines: 3,
                   ),
                   const SizedBox(height: 28),
@@ -252,21 +309,13 @@ class _AddProductPageState extends State<AddProductPage> {
                 fontSize: 12,
               ),
               children: [
-                TextSpan(text: 'Drag & drop files or '),
-                TextSpan(
-                  text: 'Browse',
-                  style: TextStyle(
-                    color: Color(0xFF4330A0),
-                    decoration: TextDecoration.underline,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+                TextSpan(text: 'Provide the image URL below'),
               ],
             ),
           ),
           const SizedBox(height: 6),
           const Text(
-            'Supported formats: JPEG, PNG, GIF, MP4, PDF',
+            'Image URLs and local app asset paths are supported',
             textAlign: TextAlign.center,
             style: TextStyle(
               color: Colors.grey,

@@ -86,13 +86,9 @@ class _RegisterPageState extends State<RegisterPage> {
       case 'weak-password':
         return '⚠️ Your password is too weak. Please use at least 6 characters.';
       case 'operation-not-allowed':
-        return '⚠️ Email/password accounts are not enabled in Firebase Console. Please enable them.';
-      case 'network-request-failed':
-        return '⚠️ No internet connection. Please check your network and try again.';
-      case 'too-many-requests':
-        return '⚠️ Too many attempts. Please wait a moment and try again.';
       case 'configuration-not-found':
-        return '⚠️ Firebase Web App not configured. Please add a Web App in Firebase Console and update firebase_options.dart.';
+        return '⚠️ Email/Password is not enabled in Firebase Console! Please go to Firebase Console > Authentication > Sign-in method and enable Email/Password.';
+
       default:
         return '⚠️ Registration failed: $code. Please try again.';
     }

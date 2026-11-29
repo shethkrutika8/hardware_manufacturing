@@ -6,37 +6,6 @@ import 'package:hardware_manufacturing/screen/firebase_service.dart';
 class CustomerPage extends StatelessWidget {
   const CustomerPage({super.key});
 
-  final List<Customer> fallbackCustomers = const [
-    Customer(
-      initials: 'KS',
-      name: 'Krutika Sheth',
-      email: 'Krutika@gmail.com',
-      ordersCount: 8,
-      phone: '+91 98765 43210',
-    ),
-    Customer(
-      initials: 'DP',
-      name: 'Dhruvisha Patel',
-      email: 'Dhruvisha@gmail.com',
-      ordersCount: 4,
-      phone: '+91 98765 43211',
-    ),
-    Customer(
-      initials: 'UH',
-      name: 'Upal Hirapara',
-      email: 'Upal@gmail.com',
-      ordersCount: 6,
-      phone: '+91 98765 43212',
-    ),
-    Customer(
-      initials: 'PS',
-      name: 'Piyu Solanki',
-      email: 'Piyu@gmail.com',
-      ordersCount: 2,
-      phone: '+91 98765 43213',
-    ),
-  ];
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -67,14 +36,31 @@ class CustomerPage extends StatelessWidget {
           child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: FirebaseService.instance.streamAllUsers(),
             builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Center(
+                  child: Text(
+                    'Unable to load users from Firebase:\n${snapshot.error}',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                );
+              }
+              if (!snapshot.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
               List<Customer> customerList = [];
 
-              if (snapshot.hasData && snapshot.data!.docs.isNotEmpty) {
+              if (snapshot.data!.docs.isNotEmpty) {
                 for (final doc in snapshot.data!.docs) {
                   final data = doc.data();
-                  final name = data['name'] ?? 'User';
-                  final email = data['email'] ?? '';
-                  final phone = data['mobile'] ?? data['phone'] ?? '';
+                  final name = (data['fullName'] ?? data['name'] ?? 'User')
+                      .toString();
+                  final email = (data['email'] ?? '').toString();
+                  final phone = (data['phoneNumber'] ??
+                          data['mobile'] ??
+                          data['phone'] ??
+                          '')
+                      .toString();
                   final initials = name.isNotEmpty
                       ? name.split(' ').map((s) => s.isNotEmpty ? s[0] : '').take(2).join().toUpperCase()
                       : 'U';
@@ -83,7 +69,7 @@ class CustomerPage extends StatelessWidget {
                       initials: initials,
                       name: name,
                       email: email,
-                      ordersCount: 1,
+                      ordersCount: 0,
                       phone: phone,
                     ),
                   );
@@ -91,7 +77,12 @@ class CustomerPage extends StatelessWidget {
               }
 
               if (customerList.isEmpty) {
-                customerList = fallbackCustomers;
+                return const Center(
+                  child: Text(
+                    'No registered users yet.',
+                    style: TextStyle(color: Colors.white),
+                  ),
+                );
               }
 
               return ListView.separated(

@@ -1,5 +1,7 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:hardware_manufacturing/screen/common_widgets.dart';
+import 'package:hardware_manufacturing/screen/firebase_service.dart';
 
 class AssignOrdersPage extends StatefulWidget {
   const AssignOrdersPage({super.key});
@@ -10,40 +12,25 @@ class AssignOrdersPage extends StatefulWidget {
 
 class _AssignOrdersPageState extends State<AssignOrdersPage> {
   String selectedFilter = 'All';
-
   final List<String> filters = ['All', 'In Progress', 'Upcoming'];
-
-  final List<_OrderItem> orders = const [
-    _OrderItem(id: 'BTD1234567890', status: 'Pick Up'),
-    _OrderItem(id: 'BTD6278364752', status: 'In Progress'),
-    _OrderItem(id: 'BTD6278365778', status: 'Pending'),
-    _OrderItem(id: 'BTD6278378689', status: 'Upcoming'),
-    _OrderItem(id: 'BTD6278376432', status: 'Cancelled'),
-    _OrderItem(id: 'BTD6768364752', status: 'Delivered'),
-  ];
-
-  List<_OrderItem> get filteredOrders {
-    if (selectedFilter == 'All') return orders;
-    if (selectedFilter == 'In Progress') {
-      return orders.where((o) => o.status == 'In Progress').toList();
-    }
-    if (selectedFilter == 'Upcoming') {
-      return orders.where((o) => o.status == 'Upcoming').toList();
-    }
-    return orders;
-  }
 
   @override
   Widget build(BuildContext context) {
+    final isAdmin =
+        ModalRoute.of(context)?.settings.name == '/admin/assign-orders';
+    final orders = isAdmin
+        ? FirebaseService.instance.streamAllOrders()
+        : FirebaseService.instance.streamAssignedOrders();
+
     return Scaffold(
-      drawer: const AdminDrawer(),
+      drawer: isAdmin ? const AdminDrawer() : const DeliveryDrawer(),
       appBar: AppBar(
         backgroundColor: kAppBarBlue,
         elevation: 0,
         centerTitle: true,
-        title: const Text(
-          'Assign Orders',
-          style: TextStyle(fontWeight: FontWeight.bold),
+        title: Text(
+          isAdmin ? 'Assign Orders' : 'Assigned Orders',
+          style: const TextStyle(fontWeight: FontWeight.bold),
         ),
       ),
       body: Container(
@@ -60,15 +47,14 @@ class _AssignOrdersPageState extends State<AssignOrdersPage> {
           child: Column(
             children: [
               const SizedBox(height: 16),
-              // Filter row
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Row(
-                  children: filters.map((f) {
-                    final selected = selectedFilter == f;
+                  children: filters.map((filter) {
+                    final selected = selectedFilter == filter;
                     return Expanded(
                       child: GestureDetector(
-                        onTap: () => setState(() => selectedFilter = f),
+                        onTap: () => setState(() => selectedFilter = filter),
                         child: Container(
                           margin: const EdgeInsets.symmetric(horizontal: 4),
                           padding: const EdgeInsets.symmetric(vertical: 8),
@@ -79,17 +65,14 @@ class _AssignOrdersPageState extends State<AssignOrdersPage> {
                             borderRadius: BorderRadius.circular(8),
                           ),
                           alignment: Alignment.center,
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              f,
-                              style: TextStyle(
-                                color: selected
-                                    ? const Color(0xFF444400)
-                                    : Colors.white,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
+                          child: Text(
+                            filter,
+                            style: TextStyle(
+                              color: selected
+                                  ? const Color(0xFF444400)
+                                  : Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
@@ -99,26 +82,58 @@ class _AssignOrdersPageState extends State<AssignOrdersPage> {
                 ),
               ),
               const SizedBox(height: 16),
-              // Orders list
               Expanded(
-                child: filteredOrders.isEmpty
-                    ? const Center(
+                child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                  stream: orders,
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return Center(
                         child: Text(
-                          'No orders found.',
+                          'Unable to load orders from Firebase:\n${snapshot.error}',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                      );
+                    }
+                    if (!snapshot.hasData) {
+                      return const Center(
+                        child: CircularProgressIndicator(color: Colors.white),
+                      );
+                    }
+                    final docs = snapshot.data!.docs.where((doc) {
+                      final status = (doc.data()['orderStatus'] ??
+                              doc.data()['status'] ??
+                              'Processing')
+                          .toString();
+                      if (selectedFilter == 'In Progress') {
+                        return status == 'Shipped';
+                      }
+                      if (selectedFilter == 'Upcoming') {
+                        return status == 'Processing';
+                      }
+                      return true;
+                    }).toList();
+                    if (docs.isEmpty) {
+                      return const Center(
+                        child: Text(
+                          'No matching Firebase orders.',
                           style: TextStyle(color: Colors.white70, fontSize: 15),
                         ),
-                      )
-                    : ListView.separated(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 4),
-                        itemCount: filteredOrders.length,
-                        separatorBuilder: (context, index) =>
-                            const SizedBox(height: 12),
-                        itemBuilder: (context, index) {
-                          final order = filteredOrders[index];
-                          return _buildOrderCard(context, order);
-                        },
+                      );
+                    }
+                    return ListView.separated(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 4,
                       ),
+                      itemCount: docs.length,
+                      separatorBuilder: (context, index) =>
+                          const SizedBox(height: 12),
+                      itemBuilder: (context, index) =>
+                          _buildOrderCard(context, docs[index], isAdmin),
+                    );
+                  },
+                ),
               ),
             ],
           ),
@@ -127,76 +142,148 @@ class _AssignOrdersPageState extends State<AssignOrdersPage> {
     );
   }
 
-  Widget _buildOrderCard(BuildContext context, _OrderItem order) {
-    return InkWell(
-      onTap: () =>
-          Navigator.pushNamed(context, '/delivery/order-details'),
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Row(
-          children: [
-            const Icon(Icons.receipt_long, color: Color(0xFF365D7B), size: 20),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                order.id,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF333333),
-                ),
+  Widget _buildOrderCard(
+    BuildContext context,
+    QueryDocumentSnapshot<Map<String, dynamic>> order,
+    bool isAdmin,
+  ) {
+    final data = order.data();
+    final status =
+        (data['orderStatus'] ?? data['status'] ?? 'Processing').toString();
+    final orderId = (data['orderId'] ?? order.id).toString();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              onTap: () => Navigator.pushNamed(
+                context,
+                isAdmin ? '/admin/order-details' : '/delivery/order-details',
+                arguments: orderId,
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.receipt_long,
+                    color: Color(0xFF365D7B),
+                    size: 20,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          orderId,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          (data['customerName'] ?? 'Customer').toString(),
+                          style: const TextStyle(fontSize: 10),
+                        ),
+                      ],
+                    ),
+                  ),
+                  _statusBadge(status),
+                ],
               ),
             ),
-            _statusBadge(order.status),
-          ],
+          ),
+          if (isAdmin)
+            IconButton(
+              tooltip: 'Assign delivery staff',
+              icon: const Icon(Icons.person_add_alt_1),
+              onPressed: () => _assignOrder(context, orderId),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _assignOrder(BuildContext context, String orderId) async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Assign delivery staff'),
+        content: SizedBox(
+          width: 360,
+          child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: FirebaseService.instance.streamDeliveryStaff(),
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Text('Unable to load staff: ${snapshot.error}');
+              }
+              if (!snapshot.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.data!.docs.isEmpty) {
+                return const Text(
+                  'No delivery accounts found. Create an Auth user and set its users document role to Delivery.',
+                );
+              }
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final staff in snapshot.data!.docs)
+                    ListTile(
+                      title: Text(
+                        (staff.data()['fullName'] ??
+                                staff.data()['name'] ??
+                                staff.data()['email'] ??
+                                staff.id)
+                            .toString(),
+                      ),
+                      onTap: () async {
+                        try {
+                          await FirebaseService.instance.assignOrder(
+                            orderId: orderId,
+                            staffUid: staff.id,
+                            staffName: (staff.data()['fullName'] ??
+                                    staff.data()['name'] ??
+                                    staff.data()['email'] ??
+                                    staff.id)
+                                .toString(),
+                          );
+                          if (dialogContext.mounted) {
+                            Navigator.pop(dialogContext);
+                          }
+                        } catch (error) {
+                          if (context.mounted) {
+                            showFirebaseOperationError(context, error);
+                          }
+                        }
+                      },
+                    ),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
   }
 
   Widget _statusBadge(String status) {
-    Color bg;
-    Color fg;
-    switch (status) {
-      case 'Pick Up':
-      case 'In Progress':
-      case 'Pending':
-      case 'Upcoming':
-        bg = const Color(0xFFD1DA72);
-        fg = const Color(0xFF637D3F);
-        break;
-      case 'Cancelled':
-        bg = const Color(0xFFFF9FA2);
-        fg = const Color(0xFFFF4147);
-        break;
-      case 'Delivered':
-        bg = const Color(0xFF899AE0);
-        fg = const Color(0xFF4E5FA4);
-        break;
-      default:
-        bg = Colors.grey.shade200;
-        fg = Colors.black;
-    }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: bg,
+        color: status == 'Delivered'
+            ? const Color(0xFF899AE0)
+            : const Color(0xFFD1DA72),
         borderRadius: BorderRadius.circular(8),
       ),
-      child: Text(status,
-          style:
-              TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600)),
+      child: Text(
+        status,
+        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+      ),
     );
   }
-}
-
-class _OrderItem {
-  const _OrderItem({required this.id, required this.status});
-  final String id;
-  final String status;
 }

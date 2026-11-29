@@ -11,22 +11,24 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   final _profileFormKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController(text: 'Krutika Sheth');
-  final _emailController = TextEditingController(
-    text: 'shethkrutika8@gmail.com',
-  );
+  final _nameController = TextEditingController();
+  final _emailController = TextEditingController();
   final _phoneController = TextEditingController();
+  final _addressController = TextEditingController();
 
   bool _isEditingProfile = false;
-  String _name = 'Krutika Sheth';
-  String _email = 'shethkrutika8@gmail.com';
+  bool _isSavingProfile = false;
+  String _name = '';
+  String _email = '';
   String _phone = '';
+  String _address = '';
 
   @override
   void dispose() {
     _nameController.dispose();
     _emailController.dispose();
     _phoneController.dispose();
+    _addressController.dispose();
     super.dispose();
   }
 
@@ -37,48 +39,72 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _loadFirebaseUserProfile() async {
-    final uid = FirebaseService.instance.currentUid;
-    if (uid != null) {
-      final data = await FirebaseService.instance.getUserProfile(uid);
-      if (data != null && mounted) {
-        setState(() {
-          _name = data['name'] ?? _name;
-          _email = data['email'] ?? _email;
-          _phone = data['mobile'] ?? _phone;
-          _nameController.text = _name;
-          _emailController.text = _email;
-          _phoneController.text = _phone;
-        });
+    try {
+      final user = FirebaseService.instance.currentUser;
+      if (user != null) {
+        final uid = user.uid;
+        final data = await FirebaseService.instance.getUserProfile(uid);
+        if (mounted) {
+          setState(() {
+            _name =
+                (data?['fullName'] ?? data?['name'] ?? user.displayName ?? '')
+                    .toString();
+            _email = (data?['email'] ?? user.email ?? '').toString();
+            _phone = (data?['phoneNumber'] ??
+                    data?['mobile'] ??
+                    data?['phone'] ??
+                    '')
+                .toString();
+            _address = (data?['address'] ?? '').toString();
+            _nameController.text = _name;
+            _emailController.text = _email;
+            _phoneController.text = _phone;
+            _addressController.text = _address;
+          });
+        }
       }
+    } catch (error) {
+      if (mounted) showFirebaseOperationError(context, error);
     }
   }
 
-  void _saveProfile() async {
+  Future<void> _saveProfile() async {
     if (!_profileFormKey.currentState!.validate()) return;
 
     final newName = _nameController.text.trim();
     final newPhone = _phoneController.text.trim();
-
-    setState(() {
-      _name = newName;
-      _email = _emailController.text.trim();
-      _phone = newPhone;
-      _isEditingProfile = false;
-    });
-
     final uid = FirebaseService.instance.currentUid;
-    if (uid != null) {
+    if (uid == null) {
+      showFirebaseOperationError(
+        context,
+        StateError('Sign in before updating your profile.'),
+      );
+      return;
+    }
+
+    setState(() => _isSavingProfile = true);
+    try {
       await FirebaseService.instance.updateUserProfile(
         uid: uid,
         name: newName,
         mobile: newPhone,
+        address: _addressController.text.trim(),
       );
-    }
-
-    if (mounted) {
+      if (!mounted) return;
+      setState(() {
+        _name = newName;
+        _email = _emailController.text.trim();
+        _phone = newPhone;
+        _address = _addressController.text.trim();
+        _isEditingProfile = false;
+      });
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Profile updated in Firebase')));
+    } catch (error) {
+      if (mounted) showFirebaseOperationError(context, error);
+    } finally {
+      if (mounted) setState(() => _isSavingProfile = false);
     }
   }
 
@@ -86,6 +112,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _nameController.text = _name;
     _emailController.text = _email;
     _phoneController.text = _phone;
+    _addressController.text = _address;
     setState(() => _isEditingProfile = false);
   }
 
@@ -165,6 +192,16 @@ class _SettingsPageState extends State<SettingsPage> {
                         ),
                       ),
                     ],
+                    if (_address.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        _address,
+                        style: const TextStyle(
+                          color: Colors.black54,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -200,6 +237,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _emailController,
+                    readOnly: true,
                     keyboardType: TextInputType.emailAddress,
                     decoration: const InputDecoration(
                       labelText: 'Email address',
@@ -228,14 +266,32 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                   ),
                   const SizedBox(height: 14),
+                  TextFormField(
+                    controller: _addressController,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Address (optional)',
+                      prefixIcon: Icon(Icons.location_on_outlined),
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
                   Wrap(
                     spacing: 10,
                     runSpacing: 8,
                     children: [
                       FilledButton.icon(
-                        onPressed: _saveProfile,
-                        icon: const Icon(Icons.save_outlined, size: 18),
-                        label: const Text('Save changes'),
+                        onPressed: _isSavingProfile ? null : _saveProfile,
+                        icon: _isSavingProfile
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.save_outlined, size: 18),
+                        label: Text(
+                          _isSavingProfile ? 'Saving...' : 'Save changes',
+                        ),
                       ),
                       TextButton(
                         onPressed: _cancelProfileEdit,
@@ -344,13 +400,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 fontWeight: FontWeight.w600,
               ),
             ),
-            onTap: () {
-              Navigator.pushNamedAndRemoveUntil(
-                context,
-                '/login',
-                (route) => false,
-              );
-            },
+            onTap: () => signOutAndNavigateToLogin(context),
           ),
         ],
       ),

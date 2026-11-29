@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:hardware_manufacturing/screen/cart_store.dart';
 import 'package:hardware_manufacturing/screen/common_widgets.dart';
@@ -12,20 +14,15 @@ class ProductsPage extends StatefulWidget {
 }
 
 class _ProductsPageState extends State<ProductsPage> {
+  final TextEditingController _searchController = TextEditingController();
   String selectedCategory = 'All Categories';
   String sortMode = 'Sort';
   bool _appliedArg = false;
-
-  static const List<String> _categories = [
-    'All Categories',
-    'Fasteners',
-    'Power Tools',
-    'Hand Tools',
-    'Tool Kits',
-    'Equipment',
-    'Abrasives',
-    'Door & Window',
-  ];
+  String _searchQuery = '';
+  String? _pendingCategory;
+  List<String> _categories = ['All Categories'];
+  StreamSubscription<List<Product>>? _categorySubscription;
+  Object? _categoriesError;
 
   static const List<String> _sorts = [
     'Sort',
@@ -35,17 +32,61 @@ class _ProductsPageState extends State<ProductsPage> {
   ];
 
   @override
+  void dispose() {
+    _categorySubscription?.cancel();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _categorySubscription = FirebaseService.instance.streamProducts().listen(
+      (products) {
+        final categories =
+            products
+                .map((product) => product.category.trim())
+                .where((category) => category.isNotEmpty)
+                .toSet()
+                .toList()
+              ..sort();
+        if (!mounted) return;
+        setState(() {
+          _categories = ['All Categories', ...categories];
+          _categoriesError = null;
+          if (_pendingCategory != null &&
+              _categories.any(
+                (category) =>
+                    category.toLowerCase() == _pendingCategory!.toLowerCase(),
+              )) {
+            selectedCategory = _categories.firstWhere(
+              (category) =>
+                  category.toLowerCase() == _pendingCategory!.toLowerCase(),
+            );
+            _pendingCategory = null;
+          } else if (!_categories.contains(selectedCategory)) {
+            selectedCategory = 'All Categories';
+          }
+        });
+      },
+      onError: (Object error) {
+        if (mounted) setState(() => _categoriesError = error);
+      },
+    );
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_appliedArg) return;
     _appliedArg = true;
     final arg = ModalRoute.of(context)?.settings.arguments;
     if (arg is String && arg.isNotEmpty) {
-      final match = _categories.firstWhere(
-        (c) => c.toLowerCase() == arg.toLowerCase(),
-        orElse: () => 'All Categories',
+      _pendingCategory = arg;
+      final match = _categories.where(
+        (category) => category.toLowerCase() == arg.toLowerCase(),
       );
-      selectedCategory = match;
+      if (match.isNotEmpty) selectedCategory = match.first;
     }
   }
 
@@ -70,7 +111,10 @@ class _ProductsPageState extends State<ProductsPage> {
                       value: category,
                       activeColor: kIndigo,
                       dense: true,
-                      title: Text(category, style: const TextStyle(fontSize: 12)),
+                      title: Text(
+                        category,
+                        style: const TextStyle(fontSize: 12),
+                      ),
                     ),
                 ],
               ),
@@ -89,15 +133,52 @@ class _ProductsPageState extends State<ProductsPage> {
           const PageHeading('Products'),
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+            child: TextField(
+              controller: _searchController,
+              onChanged: (value) => setState(() => _searchQuery = value.trim()),
+              decoration: InputDecoration(
+                hintText: 'Search products',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _searchQuery.isEmpty
+                    ? null
+                    : IconButton(
+                        onPressed: () {
+                          _searchController.clear();
+                          setState(() => _searchQuery = '');
+                        },
+                        icon: const Icon(Icons.close),
+                      ),
+                filled: true,
+                fillColor: Colors.white,
+                contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
             child: Row(
               children: [
                 _chip(
                   onTap: _openFilterDialog,
                   child: Row(
                     children: const [
-                      Icon(Icons.filter_list, size: 14, color: Color(0xff33475c)),
+                      Icon(
+                        Icons.filter_list,
+                        size: 14,
+                        color: Color(0xff33475c),
+                      ),
                       SizedBox(width: 4),
-                      Text('Filter', style: TextStyle(fontSize: 10, color: Color(0xff5c6b76))),
+                      Text(
+                        'Filter',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: Color(0xff5c6b76),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -109,14 +190,25 @@ class _ProductsPageState extends State<ProductsPage> {
                       child: DropdownButton<String>(
                         value: selectedCategory,
                         isExpanded: true,
-                        icon: const Icon(Icons.search, size: 14, color: Color(0xff33475c)),
-                        style: const TextStyle(fontSize: 10, color: Color(0xff5c6b76)),
+                        icon: const Icon(
+                          Icons.search,
+                          size: 14,
+                          color: Color(0xff33475c),
+                        ),
+                        style: const TextStyle(
+                          fontSize: 10,
+                          color: Color(0xff5c6b76),
+                        ),
                         items: [
                           for (final category in _categories)
-                            DropdownMenuItem(value: category, child: Text(category)),
+                            DropdownMenuItem(
+                              value: category,
+                              child: Text(category),
+                            ),
                         ],
-                        onChanged: (value) =>
-                            setState(() => selectedCategory = value ?? 'All Categories'),
+                        onChanged: (value) => setState(
+                          () => selectedCategory = value ?? 'All Categories',
+                        ),
                       ),
                     ),
                   ),
@@ -127,19 +219,29 @@ class _ProductsPageState extends State<ProductsPage> {
                   child: DropdownButtonHideUnderline(
                     child: DropdownButton<String>(
                       value: sortMode,
-                      icon: const Icon(Icons.tune, size: 14, color: Color(0xff33475c)),
-                      style: const TextStyle(fontSize: 10, color: Color(0xff5c6b76)),
+                      icon: const Icon(
+                        Icons.tune,
+                        size: 14,
+                        color: Color(0xff33475c),
+                      ),
+                      style: const TextStyle(
+                        fontSize: 10,
+                        color: Color(0xff5c6b76),
+                      ),
                       selectedItemBuilder: (context) {
                         return _sorts.map((s) {
                           final label = s == 'Price: Low to High'
                               ? 'Low to High'
                               : s == 'Price: High to Low'
-                                  ? 'High to Low'
-                                  : s;
+                              ? 'High to Low'
+                              : s;
                           return Center(
                             child: Text(
                               label,
-                              style: const TextStyle(fontSize: 10, color: Color(0xff5c6b76)),
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: Color(0xff5c6b76),
+                              ),
                               overflow: TextOverflow.ellipsis,
                             ),
                           );
@@ -147,34 +249,72 @@ class _ProductsPageState extends State<ProductsPage> {
                       },
                       items: [
                         for (final sort in _sorts)
-                          DropdownMenuItem(value: sort, child: Text(sort, style: const TextStyle(fontSize: 11))),
+                          DropdownMenuItem(
+                            value: sort,
+                            child: Text(
+                              sort,
+                              style: const TextStyle(fontSize: 11),
+                            ),
+                          ),
                       ],
-                      onChanged: (value) => setState(() => sortMode = value ?? 'Sort'),
+                      onChanged: (value) =>
+                          setState(() => sortMode = value ?? 'Sort'),
                     ),
                   ),
                 ),
               ],
             ),
           ),
+          if (_categoriesError != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              child: Text(
+                'Unable to load product categories: $_categoriesError',
+                style: const TextStyle(color: Colors.white, fontSize: 12),
+              ),
+            ),
           Expanded(
             child: StreamBuilder<List<Product>>(
               stream: FirebaseService.instance.streamProducts(),
               builder: (context, snapshot) {
-                final sourceList = (snapshot.hasData && snapshot.data!.isNotEmpty)
-                    ? snapshot.data!
-                    : kSampleProducts;
+                if (snapshot.hasError) {
+                  return Center(
+                    child: Text(
+                      'Unable to load products from Firebase:\n${snapshot.error}',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                    ),
+                  );
+                }
+                if (!snapshot.hasData) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final sourceList = snapshot.data!;
 
                 final list = sourceList.where((p) {
-                  return selectedCategory == 'All Categories' ||
-                      p.category.toLowerCase() == selectedCategory.toLowerCase();
+                  final matchesCategory =
+                      selectedCategory == 'All Categories' ||
+                      p.category.toLowerCase() ==
+                          selectedCategory.toLowerCase();
+                  final query = _searchQuery.toLowerCase();
+                  final matchesSearch =
+                      query.isEmpty ||
+                      p.name.toLowerCase().contains(query) ||
+                      p.description.toLowerCase().contains(query) ||
+                      p.brand.toLowerCase().contains(query);
+                  return matchesCategory && matchesSearch;
                 }).toList();
 
                 switch (sortMode) {
                   case 'Price: Low to High':
-                    list.sort((a, b) => a.numericPrice.compareTo(b.numericPrice));
+                    list.sort(
+                      (a, b) => a.numericPrice.compareTo(b.numericPrice),
+                    );
                     break;
                   case 'Price: High to Low':
-                    list.sort((a, b) => b.numericPrice.compareTo(a.numericPrice));
+                    list.sort(
+                      (a, b) => b.numericPrice.compareTo(a.numericPrice),
+                    );
                     break;
                   case 'Name A-Z':
                     list.sort((a, b) => a.name.compareTo(b.name));
@@ -215,7 +355,10 @@ class _ProductsPageState extends State<ProductsPage> {
       ),
       child: onTap == null
           ? Center(child: child)
-          : InkWell(onTap: onTap, child: Center(child: child)),
+          : InkWell(
+              onTap: onTap,
+              child: Center(child: child),
+            ),
     );
   }
 
@@ -244,12 +387,18 @@ class _ProductsPageState extends State<ProductsPage> {
                     SizedBox(
                       height: 74,
                       width: 84,
-                      child: AppAssetImage(path: product.image, fit: BoxFit.contain),
+                      child: AppAssetImage(
+                        path: product.image,
+                        fit: BoxFit.contain,
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       product.numericPrice.toStringAsFixed(2),
-                      style: const TextStyle(fontSize: 8, color: Color(0xff8fa8c8)),
+                      style: const TextStyle(
+                        fontSize: 8,
+                        color: Color(0xff8fa8c8),
+                      ),
                     ),
                   ],
                 ),
@@ -272,15 +421,25 @@ class _ProductsPageState extends State<ProductsPage> {
                       '${product.size} | ${product.material}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 9, color: Color(0xff5c6b76)),
+                      style: const TextStyle(
+                        fontSize: 9,
+                        color: Color(0xff5c6b76),
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       product.price,
-                      style: const TextStyle(fontSize: 9, color: Color(0xff5c6b76)),
+                      style: const TextStyle(
+                        fontSize: 9,
+                        color: Color(0xff5c6b76),
+                      ),
                     ),
                     const SizedBox(height: 6),
-                    StockPill(product.stock.startsWith('In Stock') ? 'In Stock' : product.stock),
+                    StockPill(
+                      product.stock.startsWith('In Stock')
+                          ? 'In Stock'
+                          : product.stock,
+                    ),
                   ],
                 ),
               ),
@@ -289,19 +448,32 @@ class _ProductsPageState extends State<ProductsPage> {
                 children: [
                   WishlistHeartButton(productId: product.id, size: 18),
                   InkWell(
-                    onTap: () {
-                      CartStore.addProduct(product, 1);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('${product.name} added to cart'),
-                          duration: const Duration(seconds: 1),
-                          action: SnackBarAction(
-                            label: 'View Cart',
-                            onPressed: () => Navigator.pushNamed(context, '/cart'),
-                          ),
-                        ),
-                      );
-                    },
+                    onTap: product.stockQuantity < 1
+                        ? null
+                        : () async {
+                            try {
+                              await CartStore.addProduct(product, 1);
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      '${product.name} added to cart',
+                                    ),
+                                    duration: const Duration(seconds: 1),
+                                    action: SnackBarAction(
+                                      label: 'View Cart',
+                                      onPressed: () =>
+                                          Navigator.pushNamed(context, '/cart'),
+                                    ),
+                                  ),
+                                );
+                              }
+                            } catch (error) {
+                              if (mounted) {
+                                showFirebaseOperationError(context, error);
+                              }
+                            }
+                          },
                     child: Icon(
                       Icons.add_box_outlined,
                       color: Colors.grey.shade600,

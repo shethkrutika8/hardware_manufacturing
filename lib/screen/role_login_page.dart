@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hardware_manufacturing/screen/common_widgets.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:hardware_manufacturing/screen/firebase_service.dart';
 
 /// Reusable role login page for Admin and Delivery panels.
 class RoleLoginPage extends StatefulWidget {
@@ -23,6 +25,7 @@ class _RoleLoginPageState extends State<RoleLoginPage> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  bool _isLoading = false;
 
   @override
   void dispose() {
@@ -31,13 +34,37 @@ class _RoleLoginPageState extends State<RoleLoginPage> {
     super.dispose();
   }
 
-  void _login() {
-    if (_formKey.currentState!.validate()) {
+  Future<void> _login() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _isLoading = true);
+    try {
+      final credential = await FirebaseService.instance.signInWithEmail(
+        email: _emailController.text.trim(),
+        password: _passwordController.text,
+      );
+      final profile = await FirebaseService.instance.getUserProfile(
+        credential.user!.uid,
+      );
+      final role = (profile?['role'] ?? 'Customer').toString();
+      final expectedRole = widget.routeAfterLogin.startsWith('/admin/')
+          ? 'Admin'
+          : 'Delivery';
+      if (role != expectedRole) {
+        await FirebaseService.instance.signOut();
+        throw StateError('This account does not have the $expectedRole role.');
+      }
+      if (!mounted) return;
       Navigator.pushNamedAndRemoveUntil(
         context,
         widget.routeAfterLogin,
         (route) => false,
       );
+    } on FirebaseAuthException catch (error) {
+      if (mounted) showFirebaseOperationError(context, error.message ?? error);
+    } catch (error) {
+      if (mounted) showFirebaseOperationError(context, error);
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -197,8 +224,8 @@ class _RoleLoginPageState extends State<RoleLoginPage> {
                               ),
                               const SizedBox(height: 18),
                               PrimaryBlueButton(
-                                label: 'Sign In',
-                                onPressed: _login,
+                                label: _isLoading ? 'Signing In...' : 'Sign In',
+                                onPressed: _isLoading ? null : _login,
                               ),
                               const SizedBox(height: 14),
                               Center(
