@@ -290,6 +290,19 @@ class _ProductsPageState extends State<ProductsPage> {
                   return const Center(child: CircularProgressIndicator());
                 }
                 final sourceList = snapshot.data!;
+                if (sourceList.isEmpty) {
+                  return const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text(
+                        'No products have been added to the catalog yet. '
+                        'An administrator must add products in the Admin Panel.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.white, fontSize: 14),
+                      ),
+                    ),
+                  );
+                }
 
                 final list = sourceList.where((p) {
                   final matchesCategory =

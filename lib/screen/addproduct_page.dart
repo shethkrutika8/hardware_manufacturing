@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:hardware_manufacturing/screen/common_widgets.dart';
 import 'package:hardware_manufacturing/screen/firebase_service.dart';
 
@@ -18,16 +22,91 @@ class _AddProductPageState extends State<AddProductPage> {
   final TextEditingController descriptionController = TextEditingController();
   final TextEditingController brandController = TextEditingController();
   final TextEditingController imageController = TextEditingController();
-  final TextEditingController specificationsController = TextEditingController();
-  final TextEditingController manufacturingController =
+  final TextEditingController specificationsController =
       TextEditingController();
+  final TextEditingController manufacturingController = TextEditingController();
+  Uint8List? _selectedImageBytes;
+  String? _selectedImageName;
+  String? _selectedImageContentType;
   bool _isSaving = false;
+
+  Future<void> _pickProductImage() async {
+    try {
+      final pickedImage = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 90,
+      );
+      if (pickedImage == null) return;
+      final bytes = await pickedImage.readAsBytes();
+      final contentType = pickedImage.mimeType ?? _contentTypeFor(pickedImage);
+      if (bytes.isEmpty || !contentType.startsWith('image/')) {
+        throw StateError('The selected file is not a valid image.');
+      }
+      if (!mounted) return;
+      setState(() {
+        _selectedImageBytes = bytes;
+        _selectedImageName = pickedImage.name;
+        _selectedImageContentType = contentType;
+        imageController.clear();
+      });
+    } catch (error) {
+      if (mounted) showFirebaseOperationError(context, error);
+    }
+  }
+
+  String _contentTypeFor(XFile file) {
+    final name = file.name.toLowerCase();
+    if (name.endsWith('.png')) return 'image/png';
+    if (name.endsWith('.webp')) return 'image/webp';
+    if (name.endsWith('.gif')) return 'image/gif';
+    if (name.endsWith('.heic')) return 'image/heic';
+    return 'image/jpeg';
+  }
+
+  Future<void> _validateImageSource(String source) async {
+    if (source.startsWith('assets/')) {
+      await rootBundle.load(source);
+      return;
+    }
+
+    final uri = Uri.tryParse(source);
+    if (uri == null ||
+        !const ['http', 'https'].contains(uri.scheme.toLowerCase()) ||
+        !uri.hasAuthority) {
+      throw ArgumentError('Enter a valid image URL or choose an image file.');
+    }
+
+    final imageStream = NetworkImage(
+      source,
+    ).resolve(const ImageConfiguration());
+    final completer = Completer<void>();
+    late final ImageStreamListener listener;
+    listener = ImageStreamListener(
+      (image, synchronousCall) {
+        if (!completer.isCompleted) completer.complete();
+      },
+      onError: (Object error, StackTrace? stackTrace) {
+        if (!completer.isCompleted) {
+          completer.completeError(error, stackTrace);
+        }
+      },
+    );
+    imageStream.addListener(listener);
+    try {
+      await completer.future.timeout(const Duration(seconds: 20));
+    } finally {
+      imageStream.removeListener(listener);
+    }
+  }
 
   Future<void> saveProduct() async {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isSaving = true);
     try {
+      if (_selectedImageBytes == null) {
+        await _validateImageSource(imageController.text.trim());
+      }
       final price = double.parse(priceController.text);
       final stock = int.parse(stockController.text);
 
@@ -38,13 +117,11 @@ class _AddProductPageState extends State<AddProductPage> {
         stock: stock,
         description: descriptionController.text,
         brand: brandController.text,
-        image: imageController.text.trim().isEmpty
-            ? null
-            : imageController.text.trim(),
+        image: _selectedImageBytes == null ? imageController.text.trim() : null,
+        imageBytes: _selectedImageBytes,
+        imageContentType: _selectedImageContentType,
         specifications: specificationsController.text,
-        manufacturingDetails: {
-          'details': manufacturingController.text.trim(),
-        },
+        manufacturingDetails: {'details': manufacturingController.text.trim()},
       );
 
       if (mounted) {
@@ -102,7 +179,7 @@ class _AddProductPageState extends State<AddProductPage> {
           IconButton(
             icon: const Icon(Icons.check),
             tooltip: 'Save',
-            onPressed: saveProduct,
+            onPressed: _isSaving ? null : saveProduct,
           ),
         ],
       ),
@@ -113,10 +190,7 @@ class _AddProductPageState extends State<AddProductPage> {
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [
-              Color(0xFF68A5D2),
-              Color(0xFF365D7B),
-            ],
+            colors: [Color(0xFF68A5D2), Color(0xFF365D7B)],
           ),
         ),
         child: SafeArea(
@@ -146,9 +220,8 @@ class _AddProductPageState extends State<AddProductPage> {
                   _buildTextFormField(
                     controller: categoryController,
                     hintText: 'e.g. Fasteners, Hand Tools',
-                    validator: (v) => v == null || v.trim().isEmpty
-                        ? 'Enter category'
-                        : null,
+                    validator: (v) =>
+                        v == null || v.trim().isEmpty ? 'Enter category' : null,
                   ),
                   const SizedBox(height: 16),
 
@@ -160,11 +233,26 @@ class _AddProductPageState extends State<AddProductPage> {
                   ),
                   const SizedBox(height: 16),
 
-                  _buildLabel('Product image URL or asset path'),
+                  _buildLabel('Product image URL or asset path *'),
                   const SizedBox(height: 6),
                   _buildTextFormField(
                     controller: imageController,
                     hintText: 'https://... or assets/images/...',
+                    onChanged: (_) {
+                      if (_selectedImageBytes != null) {
+                        setState(() {
+                          _selectedImageBytes = null;
+                          _selectedImageName = null;
+                          _selectedImageContentType = null;
+                        });
+                      }
+                    },
+                    validator: (value) {
+                      if (_selectedImageBytes != null) return null;
+                      return value == null || value.trim().isEmpty
+                          ? 'Choose or provide a product image'
+                          : null;
+                    },
                   ),
                   const SizedBox(height: 16),
 
@@ -181,7 +269,8 @@ class _AddProductPageState extends State<AddProductPage> {
                               controller: priceController,
                               keyboardType:
                                   const TextInputType.numberWithOptions(
-                                      decimal: true),
+                                    decimal: true,
+                                  ),
                               hintText: '0.00',
                               validator: (v) {
                                 final value = double.tryParse(v?.trim() ?? '');
@@ -294,32 +383,37 @@ class _AddProductPageState extends State<AddProductPage> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          SizedBox(
-            width: 45,
-            height: 45,
-            child: CustomPaint(
-              painter: UploadCloudPainter(),
-            ),
-          ),
-          const SizedBox(height: 7),
-          RichText(
-            text: const TextSpan(
-              style: TextStyle(
-                color: Colors.black,
-                fontSize: 12,
+          if (_selectedImageBytes == null)
+            SizedBox(
+              width: 45,
+              height: 45,
+              child: CustomPaint(painter: UploadCloudPainter()),
+            )
+          else
+            SizedBox(
+              width: 58,
+              height: 45,
+              child: Image.memory(
+                _selectedImageBytes!,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) => const Icon(
+                  Icons.broken_image_outlined,
+                  color: Color(0xFF6253D4),
+                ),
               ),
-              children: [
-                TextSpan(text: 'Provide the image URL below'),
-              ],
             ),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            'Image URLs and local app asset paths are supported',
+          const SizedBox(height: 7),
+          Text(
+            _selectedImageName ?? 'Choose an image or provide its URL below',
             textAlign: TextAlign.center,
-            style: TextStyle(
-              color: Colors.grey,
-              fontSize: 10,
+            style: const TextStyle(color: Colors.black, fontSize: 12),
+          ),
+          SizedBox(
+            height: 30,
+            child: TextButton.icon(
+              onPressed: _isSaving ? null : _pickProductImage,
+              icon: const Icon(Icons.upload_outlined, size: 16),
+              label: const Text('Choose image', style: TextStyle(fontSize: 11)),
             ),
           ),
         ],
@@ -344,20 +438,24 @@ class _AddProductPageState extends State<AddProductPage> {
     TextInputType keyboardType = TextInputType.text,
     int maxLines = 1,
     String? Function(String?)? validator,
+    void Function(String)? onChanged,
   }) {
     return TextFormField(
       controller: controller,
       keyboardType: keyboardType,
       maxLines: maxLines,
       validator: validator,
+      onChanged: onChanged,
       style: const TextStyle(fontSize: 14, color: Colors.black),
       decoration: InputDecoration(
         hintText: hintText,
         hintStyle: const TextStyle(color: Colors.grey, fontSize: 13),
         filled: true,
         fillColor: Colors.white,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 12,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide.none,
@@ -368,10 +466,7 @@ class _AddProductPageState extends State<AddProductPage> {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(
-            color: Color(0xFF6BA8DF),
-            width: 1.5,
-          ),
+          borderSide: const BorderSide(color: Color(0xFF6BA8DF), width: 1.5),
         ),
         errorStyle: const TextStyle(color: Colors.white),
       ),

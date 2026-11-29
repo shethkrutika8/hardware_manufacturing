@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hardware_manufacturing/main.dart';
 import 'package:hardware_manufacturing/screen/cart_store.dart';
+import 'package:hardware_manufacturing/screen/common_widgets.dart';
 import 'package:hardware_manufacturing/screen/product_model.dart';
 
 void main() {
@@ -41,10 +42,19 @@ void main() {
       stock: 'In Stock',
     );
 
-    expect(
-      const CartItem(product: product, quantity: 3).totalPrice,
-      37.5,
+    expect(const CartItem(product: product, quantity: 3).totalPrice, 37.5);
+  });
+
+  testWidgets('empty product image displays a visible fallback', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: SizedBox(width: 100, height: 100, child: AppAssetImage(path: '')),
+      ),
     );
+
+    expect(find.byIcon(Icons.image_not_supported_outlined), findsOneWidget);
   });
 
   testWidgets('login form validates required Firebase credentials', (

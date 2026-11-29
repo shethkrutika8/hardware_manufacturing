@@ -80,8 +80,13 @@ service cloud.firestore {
         && request.resource.data.category is string
         && request.resource.data.price is number
         && request.resource.data.stockQuantity is int
-        && request.resource.data.stockQuantity >= 0;
-      allow update: if isAdmin() || validOrderStockChange(productId);
+        && request.resource.data.stockQuantity >= 0
+        && request.resource.data.productImage is string
+        && request.resource.data.productImage.size() > 0;
+      allow update: if (isAdmin()
+          && request.resource.data.productImage is string
+          && request.resource.data.productImage.size() > 0)
+        || validOrderStockChange(productId);
       allow delete: if isAdmin();
     }
 

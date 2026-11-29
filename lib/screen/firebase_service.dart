@@ -1,6 +1,9 @@
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:hardware_manufacturing/screen/product_model.dart';
 import 'package:hardware_manufacturing/screen/cart_store.dart';
 
@@ -11,6 +14,7 @@ class FirebaseService {
 
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final FirebaseStorage _storage = FirebaseStorage.instance;
 
   FirebaseAuth get auth => _auth;
   FirebaseFirestore get firestore => _firestore;
@@ -68,8 +72,9 @@ class FirebaseService {
     required String email,
     required String password,
   }) async {
+    final normalizedEmail = email.trim().toLowerCase();
     final cred = await _auth.signInWithEmailAndPassword(
-      email: email.trim(),
+      email: normalizedEmail,
       password: password,
     );
     final user = cred.user!;
@@ -79,8 +84,8 @@ class FirebaseService {
       if (!profile.exists) {
         await profileRef.set({
           'uid': user.uid,
-          'fullName': user.displayName ?? email.split('@').first,
-          'email': user.email ?? email.trim().toLowerCase(),
+          'fullName': user.displayName ?? normalizedEmail.split('@').first,
+          'email': user.email ?? normalizedEmail,
           'phoneNumber': '',
           'address': '',
           'role': 'Customer',
@@ -201,13 +206,37 @@ class FirebaseService {
     required int stock,
     required String description,
     String? image,
+    Uint8List? imageBytes,
+    String? imageContentType,
     String specifications = '',
     Map<String, dynamic> manufacturingDetails = const {},
     String material = 'High Grade Steel',
     String size = 'Standard',
     String brand = 'BuildTech',
   }) async {
+    if (imageBytes == null && (image == null || image.trim().isEmpty)) {
+      throw ArgumentError('A product image is required.');
+    }
+    if (imageBytes != null &&
+        (imageBytes.isEmpty ||
+            imageContentType == null ||
+            !imageContentType.startsWith('image/'))) {
+      throw ArgumentError('Select a valid product image.');
+    }
+
     final productRef = _firestore.collection('products').doc();
+    var productImage = image?.trim();
+    if (imageBytes != null) {
+      final imageRef = _storage.ref().child(
+        'products/${productRef.id}/product-image',
+      );
+      final uploadedImage = await imageRef.putData(
+        imageBytes,
+        SettableMetadata(contentType: imageContentType),
+      );
+      productImage = await uploadedImage.ref.getDownloadURL();
+    }
+
     await productRef.set({
       'productId': productRef.id,
       'productName': name.trim(),
@@ -215,7 +244,7 @@ class FirebaseService {
       'brand': brand.trim(),
       'price': numericPrice,
       'stockQuantity': stock,
-      'productImage': image ?? '',
+      'productImage': productImage,
       'specifications': specifications.trim(),
       'manufacturingDetails': manufacturingDetails.isEmpty
           ? {'material': material, 'size': size}
@@ -233,6 +262,13 @@ class FirebaseService {
     String productId,
     Map<String, dynamic> data,
   ) async {
+    for (final imageField in ['productImage', 'imageUrl', 'image']) {
+      if (data.containsKey(imageField) &&
+          (data[imageField] is! String ||
+              (data[imageField] as String).trim().isEmpty)) {
+        throw ArgumentError('A valid product image is required.');
+      }
+    }
     await _firestore.collection('products').doc(productId).update({
       ...data,
       'updatedAt': FieldValue.serverTimestamp(),

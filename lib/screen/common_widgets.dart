@@ -60,16 +60,40 @@ class AppAssetImage extends StatelessWidget {
         child: ColoredBox(
           color: const Color(0xffe8eef5),
           child: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(8),
-              child: Text(
-                missingNote ?? 'Product image unavailable',
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 11, color: Colors.black54),
-              ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.image_not_supported_outlined,
+                  color: Colors.black45,
+                  size: 28,
+                ),
+                if (missingNote != null) ...[
+                  const SizedBox(height: 4),
+                  Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Text(
+                      missingNote!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Colors.black54,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
         ),
+      );
+    }
+
+    if (path.trim().isEmpty) {
+      return imageErrorBuilder(
+        context,
+        StateError('Product image URL is empty.'),
+        null,
       );
     }
 
