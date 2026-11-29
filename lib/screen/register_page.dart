@@ -18,6 +18,8 @@ class _RegisterPageState extends State<RegisterPage> {
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
   bool _isLoading = false;
+  bool _obscurePassword = true;
+  bool _obscureConfirm = true;
 
   Future<void> _register() async {
     if (!_formKey.currentState!.validate()) return;
@@ -34,34 +36,65 @@ class _RegisterPageState extends State<RegisterPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Account created successfully!'),
+            content: Text('✅ Account created successfully! Welcome to BuildTech Hardware.'),
             backgroundColor: Colors.green,
+            duration: Duration(seconds: 3),
           ),
         );
         Navigator.pushNamedAndRemoveUntil(context, '/home', (route) => false);
       }
     } on FirebaseAuthException catch (e) {
+      // Show a clear, beginner-friendly error message
+      final message = _friendlyAuthError(e.code);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(e.message ?? 'Registration failed. Try again.'),
-            backgroundColor: Colors.red,
+            content: Text(message),
+            backgroundColor: Colors.red.shade700,
+            duration: const Duration(seconds: 4),
           ),
         );
       }
     } catch (e) {
+      // Show the actual error so we can debug it
+      final errorText = e.toString();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('An error occurred: $e'),
-            backgroundColor: Colors.red,
+            content: Text(
+              errorText.length > 150
+                  ? '${errorText.substring(0, 150)}…'
+                  : errorText,
+            ),
+            backgroundColor: Colors.red.shade700,
+            duration: const Duration(seconds: 6),
           ),
         );
       }
     } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  /// Converts Firebase error codes into human-readable messages
+  String _friendlyAuthError(String code) {
+    switch (code) {
+      case 'email-already-in-use':
+        return '⚠️ This email is already registered. Please sign in instead.';
+      case 'invalid-email':
+        return '⚠️ The email address is not valid. Please check and try again.';
+      case 'weak-password':
+        return '⚠️ Your password is too weak. Please use at least 6 characters.';
+      case 'operation-not-allowed':
+        return '⚠️ Email/password accounts are not enabled in Firebase Console. Please enable them.';
+      case 'network-request-failed':
+        return '⚠️ No internet connection. Please check your network and try again.';
+      case 'too-many-requests':
+        return '⚠️ Too many attempts. Please wait a moment and try again.';
+      case 'configuration-not-found':
+        return '⚠️ Firebase Web App not configured. Please add a Web App in Firebase Console and update firebase_options.dart.';
+      default:
+        return '⚠️ Registration failed: $code. Please try again.';
     }
   }
 
@@ -78,84 +111,179 @@ class _RegisterPageState extends State<RegisterPage> {
   @override
   Widget build(BuildContext context) {
     return AuthPageScaffold(
-      header: const Text(
-        'Create Account',
-        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Color(0xff1747c0)),
+      header: const Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Create Account',
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w700,
+              color: Color(0xff1747c0),
+            ),
+          ),
+          SizedBox(height: 4),
+          Text(
+            'High Quality hardware solution built to last.',
+            style: TextStyle(
+              fontSize: 12,
+              color: kTagBlue,
+              height: 1.3,
+            ),
+          ),
+        ],
       ),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(22, 26, 22, 20),
+        padding: const EdgeInsets.fromLTRB(22, 22, 22, 24),
         child: Form(
           key: _formKey,
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // ── Full Name ──
               TextFormField(
                 controller: _nameController,
                 textCapitalization: TextCapitalization.words,
-                decoration: authFieldDecoration('Full Name'),
+                decoration: authFieldDecoration(
+                  'Full Name',
+                  prefix: const Icon(Icons.person_outline,
+                      color: Color(0xffb7b3b7), size: 22),
+                ),
                 validator: (value) =>
-                    value == null || value.trim().isEmpty ? 'Enter your full name' : null,
+                    value == null || value.trim().isEmpty
+                        ? 'Please enter your full name'
+                        : null,
               ),
               const SizedBox(height: 12),
+
+              // ── Email ──
               TextFormField(
                 controller: _emailController,
                 keyboardType: TextInputType.emailAddress,
-                decoration: authFieldDecoration('Email'),
+                decoration: authFieldDecoration(
+                  'Email',
+                  prefix: const Icon(Icons.email_outlined,
+                      color: Color(0xffb7b3b7), size: 22),
+                ),
                 validator: (value) {
-                  if (value == null || value.trim().isEmpty) return 'Enter email';
+                  if (value == null || value.trim().isEmpty) {
+                    return 'Please enter your email';
+                  }
                   if (!value.contains('@') || !value.contains('.')) {
-                    return 'Enter a valid email';
+                    return 'Please enter a valid email address';
                   }
                   return null;
                 },
               ),
               const SizedBox(height: 12),
+
+              // ── Mobile ──
               TextFormField(
                 controller: _mobileController,
                 keyboardType: TextInputType.phone,
-                decoration: authFieldDecoration('Mobile Number'),
+                decoration: authFieldDecoration(
+                  'Mobile Number',
+                  prefix: const Icon(Icons.phone_outlined,
+                      color: Color(0xffb7b3b7), size: 22),
+                ),
                 validator: (value) {
                   if (value == null || value.trim().isEmpty) {
-                    return 'Enter mobile number';
+                    return 'Please enter your mobile number';
                   }
                   if (value.trim().length < 10) {
-                    return 'Enter a valid mobile number';
+                    return 'Please enter a valid 10-digit mobile number';
                   }
                   return null;
                 },
               ),
               const SizedBox(height: 12),
+
+              // ── Password ──
               TextFormField(
                 controller: _passwordController,
-                obscureText: true,
-                decoration: authFieldDecoration('Password'),
+                obscureText: _obscurePassword,
+                decoration: authFieldDecoration(
+                  'Password',
+                  prefix: const Icon(Icons.lock_outline,
+                      color: Color(0xffb7b3b7), size: 22),
+                ).copyWith(
+                  suffixIcon: IconButton(
+                    onPressed: () => setState(
+                        () => _obscurePassword = !_obscurePassword),
+                    icon: Icon(
+                      _obscurePassword
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                      color: const Color(0xff7d8791),
+                    ),
+                  ),
+                ),
                 validator: (value) {
-                  if (value == null || value.isEmpty) return 'Enter password';
-                  if (value.length < 6) return 'Password must be at least 6 characters';
+                  if (value == null || value.isEmpty) {
+                    return 'Please enter a password';
+                  }
+                  if (value.length < 6) {
+                    return 'Password must be at least 6 characters';
+                  }
                   return null;
                 },
               ),
               const SizedBox(height: 12),
+
+              // ── Confirm Password ──
               TextFormField(
                 controller: _confirmController,
-                obscureText: true,
-                decoration: authFieldDecoration('Confirm Password'),
+                obscureText: _obscureConfirm,
+                decoration: authFieldDecoration(
+                  'Confirm Password',
+                  prefix: const Icon(Icons.lock_outline,
+                      color: Color(0xffb7b3b7), size: 22),
+                ).copyWith(
+                  suffixIcon: IconButton(
+                    onPressed: () => setState(
+                        () => _obscureConfirm = !_obscureConfirm),
+                    icon: Icon(
+                      _obscureConfirm
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                      color: const Color(0xff7d8791),
+                    ),
+                  ),
+                ),
                 validator: (value) {
-                  if (value == null || value.isEmpty) return 'Confirm your password';
-                  if (value != _passwordController.text) return 'Passwords do not match';
+                  if (value == null || value.isEmpty) {
+                    return 'Please confirm your password';
+                  }
+                  if (value != _passwordController.text) {
+                    return 'Passwords do not match';
+                  }
                   return null;
                 },
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 20),
+
+              // ── Create Account Button ──
               _isLoading
-                  ? const Center(child: CircularProgressIndicator())
-                  : PrimaryBlueButton(label: 'Create Account', onPressed: _register),
-              const SizedBox(height: 8),
+                  ? const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(8.0),
+                        child: CircularProgressIndicator(),
+                      ),
+                    )
+                  : PrimaryBlueButton(
+                      label: 'Create Account',
+                      onPressed: _register,
+                    ),
+
+              const SizedBox(height: 14),
+
+              // ── Sign In Link ──
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   const Text(
                     'Already have an account? ',
-                    style: TextStyle(fontSize: 10, color: Color(0xff40505c)),
+                    style: TextStyle(fontSize: 12, color: Color(0xff40505c)),
                   ),
                   GestureDetector(
                     onTap: () => Navigator.pushNamedAndRemoveUntil(
@@ -164,9 +292,9 @@ class _RegisterPageState extends State<RegisterPage> {
                       (route) => false,
                     ),
                     child: const Text(
-                      'Sign in',
+                      'Sign In',
                       style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 12,
                         color: kIndigo,
                         fontWeight: FontWeight.w700,
                       ),
